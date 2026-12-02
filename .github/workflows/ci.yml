@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pool_vault
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            pool_vault/package-lock.json
+            pool_vault/app/package-lock.json
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pool_vault
+
+      - name: Install Anchor CLI 0.32.1
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          # The prebuilt binary avm installs from.
+          curl -sSfL -o "$HOME/.local/bin/anchor" \
+            https://github.com/otter-sec/anchor/releases/download/v0.32.1/anchor-0.32.1-x86_64-unknown-linux-gnu
+          chmod +x "$HOME/.local/bin/anchor"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Generate IDLs
+        run: |
+          mkdir -p target/idl target/types
+          for program in sol_zcash_bridge; do
+            anchor idl build -p "$program" -o "target/idl/$program.json" -t "target/types/$program.ts"
+          done
+
+      - run: npm ci
+      - run: npm ci
+        working-directory: pool_vault/app
+
+      - run: npm run typecheck
+      - run: npm run test:logic
+      - run: npm run test:app

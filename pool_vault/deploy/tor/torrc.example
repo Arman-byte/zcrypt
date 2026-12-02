@@ -1,0 +1,35 @@
+# Tor onion service for the anonymous relayer and the leaf indexer
+# (ARCHITECTURE.md §8). Tor Browser users reach these directly, with Tor hiding
+# their IP; everyone else reaches them through Oblivious HTTP
+# (federation/ohttp_gateway.ts).
+#
+# Rules:
+# - Nothing in this product has a sign-in; never route anything that
+#   authenticates users through this onion service.
+# - Bind the anonymous relayer and indexer to 127.0.0.1 only, so the onion
+#   service and the OHTTP gateway are the only ways to reach them.
+# - Back up HiddenServiceDir. Its keys ARE the onion address; lose them and
+#   every user's saved address stops working.
+
+HiddenServiceDir /var/lib/tor/zcrypt_anonymous/
+# http://<address>.onion/      → anonymous relayer
+HiddenServicePort 80 127.0.0.1:8081
+# http://<address>.onion:8082/ → leaf indexer
+HiddenServicePort 8082 127.0.0.1:8082
+
+# Onion-service proof-of-work defence (Tor 0.4.8+): under load, clients solve a
+# puzzle to get through, instead of the service limiting anyone by address.
+HiddenServicePoWDefensesEnabled 1
+
+# Optional, lower latency: a single-hop ("non-anonymous") onion service. It
+# still hides the *users*; it stops hiding the *server's* location, which is
+# already public for a named operator. Tor marks it experimental, it applies to
+# every onion service on this tor instance, and it requires the instance to run
+# no client services (SOCKSPort 0).
+# WARNING (tor manual): once a HiddenServiceDir has been used in single-hop
+# mode it can NEVER be used again as an ordinary onion service — so decide
+# before launch; switching later means a new onion address for every user.
+# Leave commented out unless latency is a real problem.
+# HiddenServiceSingleHopMode 1
+# HiddenServiceNonAnonymousMode 1
+# SOCKSPort 0

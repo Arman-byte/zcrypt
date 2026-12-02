@@ -1,0 +1,9 @@
+services:
+  zallet:
+    volumes: !override
+      - ${Z3_ZALLET_DATA_PATH:-zallet}:/var/lib/zallet
+      - ${Z3_COOKIE_PATH:-cookie}:/var/run/auth:ro
+      - zallet_ca_certificates:/etc/ssl/certs:ro
+      - ${ZALLET_TESTNET_CONFIG:?set by scripts/zcash_testnet.sh}:/etc/zallet/zallet.toml:ro
+    ports: !override
+      - "127.0.0.1:${Z3_ZALLET_HOST_RPC_PORT:-40232}:28232"

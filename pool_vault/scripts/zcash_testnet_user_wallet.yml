@@ -1,0 +1,31 @@
+services:
+  zallet-user:
+    image: ${Z3_ZALLET_IMAGE:?set by scripts/zcash_testnet.sh}
+    restart: unless-stopped
+    stop_grace_period: 15s
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "1000:1000"
+    entrypoint: ["/usr/local/bin/zallet-zebra"]
+    command: ["--datadir", "/var/lib/zallet", "--config", "/etc/zallet/zallet.toml", "start"]
+    depends_on:
+      zebra:
+        condition: service_healthy
+      cookie-permissions:
+        condition: service_healthy
+      state-permissions:
+        condition: service_healthy
+    environment:
+      RUST_LOG: ${Z3_ZALLET_RUST_LOG:-${RUST_LOG:-info,hyper_util=warn,reqwest=warn}}
+    volumes:
+      - zallet_user:/var/lib/zallet
+      - ${Z3_COOKIE_PATH:-cookie}:/var/run/auth:ro
+      - ${Z3_CHAIN_DATA_PATH:-chain}:/var/lib/zebra-state:ro
+      - zallet_ca_certificates:/etc/ssl/certs:ro
+      - ${ZALLET_TESTNET_CONFIG:?set by scripts/zcash_testnet.sh}:/etc/zallet/zallet.toml:ro
+    ports:
+      - "127.0.0.1:40242:28232"
+
+volumes:
+  zallet_user:
+    name: ${COMPOSE_PROJECT_NAME:-z3-mainnet}-zallet-user

@@ -1,0 +1,40 @@
+{
+    "quote": {
+        "amountIn": "10000000",
+        "amountInFormatted": "0.1",
+        "amountInUsd": "135.510000000000",
+        "minAmountIn": "10000000",
+        "amountOut": "9968000",
+        "amountOutFormatted": "0.09968",
+        "amountOutUsd": "135.076368000000",
+        "minAmountOut": "9958032",
+        "timeEstimate": 135,
+        "refundFee": "21291",
+        "withdrawFee": "32000",
+        "deadline": "2026-10-24T19:26:03.000Z",
+        "timeWhenInactive": "2026-10-24T19:26:03.000Z",
+        "depositAddress": "7brqkYSeTPZVEvW7M7452ndVUmKiD6xGVY4itf3hwrVH"
+    },
+    "quoteRequest": {
+        "dry": false,
+        "depositMode": "SIMPLE",
+        "swapType": "EXACT_INPUT",
+        "slippageTolerance": 10,
+        "originAsset": "1cs_v1:sol:spl:A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+        "depositType": "ORIGIN_CHAIN",
+        "destinationAsset": "nep141:zec.omft.near",
+        "amount": "10000000",
+        "refundTo": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        "refundType": "ORIGIN_CHAIN",
+        "recipient": "u1ddnjsdcpm36r6aq79n3s68shjweksnmwtdltrh046s8m6xcws9ygyawalxx8n6hg6vegk0wh8zjnafxgh6msppjsljvyt0ynece3lvm0",
+        "recipientType": "DESTINATION_CHAIN",
+        "deadline": "2026-10-21T19:26:03.000Z",
+        "confidentiality": "public",
+        "quoteWaitingTimeMs": 3000,
+        "insured": false,
+        "appFees": []
+    },
+    "signature": "ed25519:52VUANK2hK3jNmjS4G7FxAdfmiexVhLFR6vGVLyCHqVrzMNbPno1b2e5HDaTds6DyVcNj8tftf9nX23YCTQXx6xA",
+    "timestamp": "2026-10-21T18:26:03.864Z",
+    "correlationId": "a1d67795-075b-45a6-8bab-08e4277b49ea"
+}

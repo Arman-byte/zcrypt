@@ -1,0 +1,25 @@
+zcrypt
+Copyright (c) 2026 The zcrypt authors
+
+The code in this repository is licensed under the MIT License (see LICENSE),
+except for the third-party components below, which keep their own licenses.
+
+GPL-3.0 components
+------------------
+These are used by, but not part of, the MIT-licensed code:
+
+- circomlib (https://github.com/iden3/circomlib), GPL-3.0
+  The circuits in pool_vault/circuits/ include its poseidon, bitify,
+  comparators and mux1 templates.
+- circomlibjs (https://github.com/iden3/circomlibjs), GPL-3.0
+  Poseidon hashing in pool_vault/scripts/.
+- snarkjs (https://github.com/iden3/snarkjs), GPL-3.0
+  Groth16 proving in pool_vault/scripts/ and the web app.
+- ffjavascript (https://github.com/iden3/ffjavascript), GPL-3.0
+  A dependency of snarkjs and circomlibjs.
+
+Because of these, the compiled circuit artifacts (the .wasm witness
+calculators and .zkey proving keys in pool_vault/circuits/) and the built web
+app bundle are combined works that include GPL-3.0 code. Anyone distributing
+them must meet the GPL-3.0 terms for those parts. The MIT-licensed source
+files can be used on their own under MIT.

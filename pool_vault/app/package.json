@@ -1,0 +1,42 @@
+{
+  "name": "zcrypt-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "verify:stack": "vite build --ssr src/dev/verify-stack.ts --outDir dist-dev --logLevel warn && node dist-dev/verify-stack.cjs",
+    "verify:page": "vite build --logLevel warn && vite build --ssr src/dev/verify-page.ts --outDir dist-dev --logLevel warn && node dist-dev/verify-page.cjs",
+    "verify:page:ohttp": "VITE_PLAYGROUND=1 vite build --logLevel warn && vite build --ssr src/dev/verify-page.ts --outDir dist-dev --logLevel warn && node dist-dev/verify-page.cjs --ohttp"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "assert": "^2.1.0",
+    "buffer": "^6.0.3",
+    "crypto-browserify": "^3.12.1",
+    "events": "^3.3.0",
+    "jsdom": "^29.1.1",
+    "path-browserify": "^1.0.1",
+    "process": "^0.11.10",
+    "stream-browserify": "^3.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^5.4.11",
+    "vite-plugin-node-polyfills": "^0.22.0",
+    "vm-browserify": "^1.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true
+  }
+}

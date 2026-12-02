@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "types": ["mocha", "chai"],
+    "typeRoots": ["./node_modules/@types"],
+    // Tests import app modules that use browser types.
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "module": "commonjs",
+    "target": "es2020",
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    // For tests that render app components.
+    "jsx": "react-jsx",
+    // Same `@repo/*` mapping as app/vite.config.ts and app/tsconfig.json.
+    "baseUrl": ".",
+    "paths": { "@repo/*": ["./*"] }
+  },
+  // app/ has its own tsconfig.
+  "exclude": ["node_modules", "app"]
+}

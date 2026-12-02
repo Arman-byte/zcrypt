@@ -1,0 +1,31 @@
+# A second Zallet on the regtest chain: a Zcash user's own wallet (./scripts/zcash_regtest.sh).
+
+services:
+  zallet-user:
+    # Z3's zallet service, with its own data volume and host port.
+    image: ${Z3_ZALLET_IMAGE:-zodlinc/zallet:v0.1.0-beta.1@sha256:1849b4469875dc0165942c06d15fa6a7da76b2d43bade578cc8e5903a639869d}
+    platform: ${DOCKER_PLATFORM:-}
+    restart: unless-stopped
+    stop_grace_period: 15s
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "1000:1000"
+    entrypoint: ["/usr/local/bin/zallet-zaino"]
+    command: ["--datadir", "/var/lib/zallet", "--config", "/etc/zallet/zallet.toml", "start"]
+    depends_on:
+      zebra:
+        condition: service_healthy
+      cookie-permissions:
+        condition: service_healthy
+    environment:
+      RUST_LOG: ${Z3_ZALLET_RUST_LOG:-${RUST_LOG:-info,hyper_util=warn,reqwest=warn}}
+    volumes:
+      - zallet_user:/var/lib/zallet
+      - zallet_ca_certificates:/etc/ssl/certs:ro
+      - ${Z3_CONFIG_DIR:-./config/regtest}/zallet.toml:/etc/zallet/zallet.toml:ro
+    ports:
+      - "50233:28232"
+
+volumes:
+  zallet_user:
+    name: ${COMPOSE_PROJECT_NAME:-z3-regtest}-zallet-user
