@@ -4,6 +4,8 @@ services:
   zebra:
     environment:
       ZEBRA_RPC__INDEXER_LISTEN_ADDR: 0.0.0.0:8230
+      # Testnet blocks are ~40 MB in memory; 50 in flight plus the reorg window OOMs a 6 GB Docker VM.
+      ZEBRA_SYNC__DOWNLOAD_CONCURRENCY_LIMIT: "10"
 
   state-permissions:
     image: alpine:3

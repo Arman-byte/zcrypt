@@ -4,7 +4,7 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { FederationConfig, MINTS, readFederationConfig, readLiquidityVaults, readPoolAssets } from "../api/chain";
 import { IndexerClient } from "../api/indexer";
 import { FederationStatus, RelayerClient, RelayerInfo } from "../api/relayer";
-import { configurationProblems, demoMode, endpoints, obliviousSettings, playgroundMode } from "../config";
+import { configurationProblems, demoMode, demoZcash, endpoints, obliviousSettings, playgroundMode } from "../config";
 import { DEMO_WALLET_LABEL, DemoApi } from "../demo";
 import { obliviousTransport } from "../api/oblivious";
 import type { PlaygroundApi } from "../playground";
@@ -307,7 +307,7 @@ function Shell() {
           }
         />
         <main className="page">
-          {demoMode && <DemoBanner zcash={playground?.zcashNetwork} />}
+          {demoMode && <DemoBanner zcash={playground?.zcashNetwork ?? demoZcash} />}
           {error && (
             <Notice
               tone="bad"

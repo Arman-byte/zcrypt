@@ -109,12 +109,12 @@ export function Overview({
           <div>
             <span className="eyebrow">
               <Icon name="lock" size={12} />
-              Shielded on both ends
+              Test networks · test funds only
             </span>
-            <h1>Earn on Solana without showing whose money it is</h1>
+            <h1>Private liquidity on Solana markets</h1>
             <p className="lead">
-              Bring ZEC in from Zcash, or start from Solana. Your money becomes a note in a shared pool, comes out to an
-              address nothing ties to you, and earns real fees through a pool everyone shares.
+              Bring ZEC in from Zcash, or start with SOL or USDC on Solana. Your funds go into a shared private pool and
+              come out to a fresh address that isn't tied to your wallet.
             </p>
             <ol className="how">
               <li>

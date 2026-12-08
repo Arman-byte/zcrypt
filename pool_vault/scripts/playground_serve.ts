@@ -135,6 +135,11 @@ const EXIT_SETTLE_DELAY_SECONDS = Number(process.env.PLAYGROUND_EXIT_SETTLE_DELA
 const PRODUCTION_PROCESSES = process.env.PLAYGROUND_PROCESSES === "prod";
 
 const NEAR_ON = (process.env.PLAYGROUND_NEAR ?? "on") !== "off";
+/// app/src/playground.ts's NO_ZCASH_TEST_ADDRESS: a ZIP 316 test-vector Orchard address.
+const NO_ZCASH_TEST_ADDRESS =
+  "u1ddnjsdcpm36r6aq79n3s68shjweksnmwtdltrh046s8m6xcws9ygyawalxx8n6hg6vegk0wh8zjnafxgh6msppjsljvyt0ynece3lvm0";
+/// The fork copies Pyth's accounts once and nothing updates them: room for a week-long demo.
+const PRICE_MAX_AGE_SECONDS = 10 * 24 * 60 * 60;
 const NEAR_TREASURY_SOL = Number(process.env.PLAYGROUND_NEAR_TREASURY_SOL ?? 15);
 const DEMO_USDC_REFILL_SOL = 5;
 const STAND_IN_CONFIRMATIONS = Number(process.env.PLAYGROUND_STAND_IN_CONFIRMATIONS ?? 3);
@@ -277,7 +282,9 @@ async function main() {
     await listenOn(createFakeOneClickServer(oneClick), ONE_CLICK_PORT);
     log(`NEAR: ${standIn ? "1Click stand-in, on Zcash testnet," : "fake 1Click"} on ${ONE_CLICK_PORT}, signing as ${oneClick.managerPubkey}`);
     const usdc = demoUsdcFloat(connection, airdrop);
-    const faucet = new DemoFaucet({ oneClick, connection, zcashAddress: standIn?.payer?.fromAddress ?? null, usdc, log });
+    // With no Zcash wallet, the fake 1Click accepts any unified address: hand out the app's test one.
+    const zcashAddress = standIn?.payer?.fromAddress ?? (ZCASH_NETWORK === "off" ? NO_ZCASH_TEST_ADDRESS : null);
+    const faucet = new DemoFaucet({ oneClick, connection, zcashAddress, usdc, log });
     await listenOn(createDemoFaucetServer(faucet, { trustProxy: true }), DEMO_FAUCET_PORT);
     log(`Demo faucet on ${DEMO_FAUCET_PORT}: test ZEC sent for testers, SOL and USDC for the page's demo wallet`);
   }
@@ -310,7 +317,7 @@ async function main() {
       .rpc();
     const [feedA, feedB] = [feedOf(data.tokenMintA), feedOf(data.tokenMintB)];
     await program.methods
-      .setVaultOracle([...Buffer.from(feedA, "hex")], [...Buffer.from(feedB, "hex")], 24 * 60 * 60, 150, 100)
+      .setVaultOracle([...Buffer.from(feedA, "hex")], [...Buffer.from(feedB, "hex")], PRICE_MAX_AGE_SECONDS, 150, 100)
       .accounts({ authority: authority.publicKey, federationConfig, liquidityVault } as any)
       .signers([authority])
       .rpc();
@@ -517,7 +524,7 @@ async function main() {
       swapSlippageBps: 50,
     }),
     // The fork copies Pyth's accounts once, so their age is bounded loosely.
-    prices: new PythPushPriceFeed(connection, { maxAgeSeconds: 24 * 60 * 60, maxConfidenceBps: 100 }),
+    prices: new PythPushPriceFeed(connection, { maxAgeSeconds: PRICE_MAX_AGE_SECONDS, maxConfidenceBps: 100 }),
     // On testnet the federation's Zallet account outlives `playground.sh up`, which wipes .playground.
     state: new FederationState(
       ZCASH_NETWORK === "testnet" && ZCASH_BRIDGE_ON
@@ -699,7 +706,7 @@ async function runProductionProcesses(args: {
         }),
     POLL_INTERVAL_MS: String(RUN_INTERVAL_MS),
     // The fork copies Pyth's accounts once and nothing updates them.
-    PRICE_MAX_AGE_SECONDS: String(24 * 60 * 60),
+    PRICE_MAX_AGE_SECONDS: String(PRICE_MAX_AGE_SECONDS),
     EXIT_SETTLE_DELAY_SECONDS: String(EXIT_SETTLE_DELAY_SECONDS),
     ...(COVER_ON
       ? {

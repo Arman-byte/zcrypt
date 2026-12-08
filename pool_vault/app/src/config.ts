@@ -29,6 +29,9 @@ export const playgroundMode: boolean = __PLAYGROUND__;
 
 export const demoMode: boolean = __DEMO__;
 
+/// What the demo build runs on the Zcash side: `demo_public.sh up --no-zcash` builds with "off".
+export const demoZcash: "testnet" | "off" = env.VITE_DEMO_ZCASH === "off" ? "off" : "testnet";
+
 export const demoWalletOnly: boolean = demoMode && env.VITE_ALL_WALLETS !== "1";
 
 /// web3.js insists on an absolute URL, while fetch is happy with a path.

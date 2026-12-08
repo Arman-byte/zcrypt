@@ -90,7 +90,7 @@ export function DemoBanner({ zcash = "testnet" }: { zcash?: "regtest" | "testnet
   const chains = {
     testnet: "Zcash testnet, and a Solana chain run just for this demo.",
     regtest: "A local Zcash regtest chain, and a Solana chain run just for this demo.",
-    off: "A Solana chain run just for this demo, with no Zcash behind it.",
+    off: "A Solana chain run just for this demo; the Zcash side is simulated, so no real testnet ZEC moves.",
   }[zcash];
   return (
     <Notice tone="warn" title="A test demo — nothing here is worth anything">

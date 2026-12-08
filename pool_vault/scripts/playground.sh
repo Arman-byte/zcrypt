@@ -65,7 +65,7 @@ case "${1:-help}" in
     fi
 
     echo "Starting the Solana validator with mainnet's markets cloned (a minute or two)..."
-    MARKET_FORK_PORT=8899 nohup ./scripts/start_market_fork.sh > "$DIR/validator.log" 2>&1 &
+    MARKET_FORK_PORT=8899 MARKET_FORK_FRESH_ZEC_PRICE=1 nohup ./scripts/start_market_fork.sh > "$DIR/validator.log" 2>&1 &
     echo $! > "$DIR/validator.pid"
     until curl -s -m 2 -X POST http://127.0.0.1:8899 -H "Content-Type: application/json" \
       -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' 2> /dev/null | grep -q ok; do

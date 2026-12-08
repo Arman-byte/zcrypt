@@ -56,8 +56,16 @@ ACCOUNTS=(
 )
 
 CLONE_ARGS=()
+# MARKET_FORK_FRESH_ZEC_PRICE=1: load the Pyth ZEC account fresh and at Orca's price, not cloned as is.
+FRESH_ZEC=""
+if [ "${MARKET_FORK_FRESH_ZEC_PRICE:-0}" = 1 ]; then
+  ZEC_PRICE_FILE="${TMPDIR:-/tmp}/sol_zcash_fork_zec_price.json"
+  FRESH_ZEC=$(npx ts-node -T -P tsconfig.json scripts/fresh_zec_price.ts "$ZEC_PRICE_FILE")
+  CLONE_ARGS+=(--account "$FRESH_ZEC" "$ZEC_PRICE_FILE")
+fi
 # $MARKET_ACCOUNTS is unquoted on purpose: one address per line.
 for account in "${ACCOUNTS[@]}" $MARKET_ACCOUNTS; do
+  [ "$account" = "$FRESH_ZEC" ] && continue
   CLONE_ARGS+=(--maybe-clone "$account")
 done
 

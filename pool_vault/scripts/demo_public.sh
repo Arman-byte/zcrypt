@@ -60,14 +60,30 @@ case "${1:-help}" in
     command -v cloudflared > /dev/null || die "cloudflared isn't installed: brew install cloudflared"
     alive tunnel && die "already up at $(cat "$DIR/url" 2> /dev/null) — ./scripts/demo_public.sh down first"
     mkdir -p "$DIR"
+    # --no-zcash: no Zcash testnet node; the fake 1Click simulates the ZEC side.
+    MODE=testnet
+    case "${2:-}" in
+      "") ;;
+      --no-zcash) MODE=off ;;
+      *) die "usage: ./scripts/demo_public.sh up [--no-zcash]" ;;
+    esac
+    echo "$MODE" > "$DIR/mode"
 
     if playground_alive; then
-      [ "$(stack_field zcashNetwork)" = testnet ] && [ "$(stack_field zcashBridge)" = false ] ||
-        die "the playground is running, but not as the testnet demo — ./scripts/playground.sh down, then run this again"
-      echo "Using the testnet demo playground that's already running."
+      if [ "$MODE" = off ]; then
+        [ "$(stack_field zcashNetwork)" = off ] ||
+          die "the playground is running, but not in --no-zcash mode — ./scripts/playground.sh down, then run this again"
+      else
+        [ "$(stack_field zcashNetwork)" = testnet ] && [ "$(stack_field zcashBridge)" = false ] ||
+          die "the playground is running, but not as the testnet demo — ./scripts/playground.sh down, then run this again"
+      fi
+      echo "Using the demo playground that's already running."
+    elif [ "$MODE" = off ]; then
+      ./scripts/playground.sh up --no-zcash
     else
       ./scripts/playground.sh up --near-testnet
     fi
+    if [ "$MODE" = off ]; then label="Solana demo chain · Zcash side simulated"; else label="Zcash testnet · Solana demo chain"; fi
 
     keys=$(stack_field ohttpKeysHex)
     manager=$(stack_field oneClickManagerPubkey)
@@ -75,11 +91,11 @@ case "${1:-help}" in
 
     echo "Building the app for the public link..."
     (cd app && env -u VITE_ALL_WALLETS -u VITE_PLAYGROUND_URL -u VITE_DEMO_URL \
-      VITE_PLAYGROUND=0 VITE_DEMO=1 \
+      VITE_PLAYGROUND=0 VITE_DEMO=1 VITE_DEMO_ZCASH="$MODE" \
       VITE_RELAYER_URL=/relayer VITE_INDEXER_URL=/indexer VITE_SOLANA_RPC_URL=/solana \
       VITE_OHTTP_RELAY_URL=/ohttp-relay VITE_OHTTP_KEYS="$keys" \
       VITE_ONE_CLICK_MANAGER_PUBKEY="$manager" \
-      VITE_NETWORK_LABEL="Zcash testnet · Solana demo chain" \
+      VITE_NETWORK_LABEL="$label" \
       npx vite build --outDir dist-demo --emptyOutDir --logLevel warn)
 
     stop_pid host
@@ -121,13 +137,14 @@ case "${1:-help}" in
     log() { echo "$(date '+%F %T') $*"; }
     last_height=""
     moved_at=$(date +%s)
+    mode=$(cat "$DIR/mode" 2> /dev/null || echo testnet)
     while true; do
-      height=$(zebra_height || true)
+      [ "$mode" = off ] && height="" || height=$(zebra_height || true)
       now=$(date +%s)
       if [ -n "$height" ] && [ "$height" != "$last_height" ]; then
         last_height=$height
         moved_at=$now
-      elif [ $((now - moved_at)) -ge $((STALL_MINUTES * 60)) ]; then
+      elif [ "$mode" != off ] && [ $((now - moved_at)) -ge $((STALL_MINUTES * 60)) ]; then
         log "Zebra's height hasn't moved from ${last_height:-?} in $STALL_MINUTES min — restarting it"
         ./scripts/zcash_testnet.sh restart-node || log "Zebra restart failed"
         moved_at=$now
