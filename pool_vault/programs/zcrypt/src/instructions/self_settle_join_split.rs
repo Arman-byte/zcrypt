@@ -9,9 +9,7 @@ use crate::instructions::settle_join_split_batch::transfer_from_pool;
 use crate::payout::{self, PayoutOpening};
 use crate::state::{JoinSplitOpRecord, SolFederationConfig, SplPoolAsset};
 
-/// Settles one withdrawal the operator has left unsettled for `SELF_SETTLE_DELAY_SECS`. Anyone may
-/// send it, but only someone who can open the payout commitment, which is the withdrawal's owner
-/// (or the operator), and it pays exactly what the commitment names.
+/// Settles a withdrawal left unsettled for `SELF_SETTLE_DELAY_SECS`, paying exactly what its commitment names.
 #[derive(Accounts)]
 #[instruction(asset_id: u8)]
 pub struct SelfSettleJoinSplit<'info> {

@@ -92,7 +92,6 @@ function readBody(req: http.IncomingMessage): Promise<Buffer | null> {
 
 const GEOBLOCK = geoblockFromEnv(process.env.GEOBLOCK_COUNTRIES);
 
-/// A transaction this host won't pass on: one signed or paid for by a sanctioned address.
 function sanctionedSend(call: unknown): boolean {
   const { method, params } = (call ?? {}) as { method?: unknown; params?: unknown };
   if (method !== "sendTransaction" || !Array.isArray(params) || typeof params[0] !== "string") return false;

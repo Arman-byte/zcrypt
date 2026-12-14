@@ -5,8 +5,7 @@ use crate::constants::{PAYOUT_COMMITMENT_DOMAIN, PAYOUT_SALT_LEN};
 use crate::errors::ZcryptError;
 use crate::state::{JoinSplitOpRecord, SplPoolAsset};
 
-/// What a join-split's payout commitment opens to. `recipient` is a wallet (the owner of the token
-/// account paid), or the default key for an operation that pays no one but the operator.
+/// What a payout commitment opens to; `recipient` is the default key when only the operator is paid.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PayoutOpening {
     pub recipient: Pubkey,
@@ -19,8 +18,7 @@ pub fn commitment(recipient: &Pubkey, amount: u64, salt: &[u8; PAYOUT_SALT_LEN])
     hashv(&[PAYOUT_COMMITMENT_DOMAIN, recipient.as_ref(), &amount.to_le_bytes(), salt]).to_bytes()
 }
 
-/// Checks `opening` against `record` and returns what the recipient is paid; the rest of `owed` is
-/// the operator's (the relayer fee, the withdrawal fee, and any operation that pays no wallet).
+/// Checks `opening` against `record` and returns what the recipient is paid; the rest is the operator's.
 pub fn open(record: &JoinSplitOpRecord, asset: &SplPoolAsset, opening: &PayoutOpening) -> Result<u64> {
     require!(
         commitment(&opening.recipient, opening.amount, &opening.salt) == record.payout_commitment,
@@ -34,8 +32,7 @@ pub fn open(record: &JoinSplitOpRecord, asset: &SplPoolAsset, opening: &PayoutOp
     Ok(opening.amount)
 }
 
-/// The most a withdrawal may pay its wallet: `owed` less the relayer fee and the withdrawal fee
-/// (`federation/planner.ts`, rounded down the same way).
+/// The most a withdrawal may pay its wallet: `owed` less the relayer and withdrawal fees.
 pub fn max_payout(record: &JoinSplitOpRecord, asset: &SplPoolAsset) -> u64 {
     let net = record.owed.saturating_sub(record.fee);
     let bps = asset.withdraw_fee_bps_at(record.created_at) as u128;

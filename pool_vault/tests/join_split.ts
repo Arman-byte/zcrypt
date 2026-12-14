@@ -441,7 +441,6 @@ describe("hidden note values: the join-split pool", () => {
 
   /// What the spend above produced, for the tests that try to abuse it.
   let spent: { proof: any; outputs: [BuiltNote, BuiltNote]; indices: number[]; opening: PayoutOpening };
-  /// The stealth wallet that spend withdraws to.
   const withdrawalWallet = Keypair.generate();
 
   it("refuses to spend either note a second time", async () => {
@@ -2096,7 +2095,6 @@ describe("hidden note values: the join-split pool", () => {
       return { leafIndex: indices[0], nullifier: Buffer.from(body.nullifiers[0]).toString("hex") };
     };
 
-    // The federation's own read of the chain, its plan, and its settlement transaction.
     const paidOwner = Keypair.generate().publicKey;
     const paid = await withdraw(paidOwner);
     const paidRecord = joinSplitOpRecordPda(program.programId, [...Buffer.from(paid.nullifier, "hex")]).toBase58();
@@ -2107,7 +2105,6 @@ describe("hidden note values: the join-split pool", () => {
     const paidAta = getAssociatedTokenAddressSync(mint, paidOwner);
     assert.equal((await getAccount(provider.connection, paidAta)).amount.toString(), "4000");
 
-    // The owner's own recovery: nothing kept but the key.
     const owner = Keypair.generate().publicKey;
     const stuckLeaf = await withdraw(owner);
     const find = () =>

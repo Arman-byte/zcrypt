@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Tests scripts/setup_multisig.ts on a fresh local validator with throwaway keys and Squads v4 loaded
-# from a mainnet dump (fetched once into target/squads).
+# Tests scripts/setup_multisig.ts on a fresh local validator with Squads v4 dumped from mainnet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

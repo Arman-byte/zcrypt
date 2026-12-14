@@ -31,8 +31,7 @@ export function warmJoinSplitProver(): void {
   poolWorker.warm(JOIN_SPLIT_CIRCUIT);
 }
 
-/// Pays `owed` less the relayer and withdrawal fees out to a fresh stealth wallet, and keeps the rest as
-/// a new note. The amount is committed in the proof: settlement pays exactly it, whoever settles.
+/// Pays `owed` less fees to a fresh stealth wallet, keeping the rest as a note; the amount is committed in the proof.
 export async function withdrawFromPool(
   relayer: RelayerClient,
   spendable: SpendableAssetNotes,

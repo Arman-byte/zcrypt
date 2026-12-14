@@ -1,16 +1,4 @@
-// Moves the program's two admin keys to a Squads v4 multisig with a timelock: the upgrade authority
-// (which can replace the program) and the federation `authority` role (assets, limits, fees, vaults,
-// operator, unpause). After this, every such change is a multisig proposal that waits out the timelock
-// before anyone can execute it, so users have that long to see it coming and leave.
-//
-//   npx ts-node -T scripts/setup_multisig.ts create --members <pk,pk,...> --threshold 2 --timelock 172800 \
-//       [--payer key.json] [--upgrade-authority key.json] [--authority key.json] [--creator member.json]
-//   npx ts-node -T scripts/setup_multisig.ts approve --member member.json [--index N]
-//   npx ts-node -T scripts/setup_multisig.ts execute --member member.json [--index N]
-//   npx ts-node -T scripts/setup_multisig.ts status
-//
-// ANCHOR_PROVIDER_URL picks the cluster (default devnet). The multisig's address is kept in
-// .multisig.json beside this script's working directory. Members can also approve in the Squads app.
+// Moves the upgrade authority and federation authority to a timelocked Squads v4 multisig; run with no args for commands.
 
 import * as anchor from "@coral-xyz/anchor";
 import * as multisig from "@sqds/multisig";
@@ -40,7 +28,6 @@ interface MultisigState {
   multisig: string;
   vault: string;
   timelockSecs: number;
-  /// The accept_authority proposal's transaction index, once created.
   acceptIndex?: string;
 }
 
@@ -81,7 +68,6 @@ function setUpgradeAuthority(programId: PublicKey, current: PublicKey, next: Pub
   });
 }
 
-/// The upgrade authority a ProgramData account records, or null if the program is immutable.
 async function upgradeAuthority(connection: Connection, programId: PublicKey): Promise<PublicKey | null> {
   const info = await connection.getAccountInfo(programDataPda(programId));
   if (!info) throw new Error(`${programId.toBase58()} is not an upgradeable program on this cluster`);
@@ -120,7 +106,7 @@ async function create(connection: Connection, programId: PublicKey, args: string
     throw new Error(`--upgrade-authority is ${upgradeKey.publicKey.toBase58()}, but the program's is ${currentUpgrade?.toBase58() ?? "none"}`);
   }
 
-  // 1. The multisig: no config authority, so only its own proposals (under the timelock) can change it.
+  // No config authority: only the multisig's own timelocked proposals can change it.
   const createKey = Keypair.generate();
   const [multisigPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
   const [vault] = multisig.getVaultPda({ multisigPda, index: 0 });
@@ -150,14 +136,13 @@ async function create(connection: Connection, programId: PublicKey, args: string
   console.log(`multisig ${multisigPda.toBase58()}: ${threshold} of ${members.length}, ${timelockSecs} s timelock`);
   console.log(`its vault, the new admin: ${vault.toBase58()}`);
 
-  // 2. The upgrade authority goes straight to the vault.
   await sendAndConfirmTransaction(connection, new Transaction().add(setUpgradeAuthority(programId, upgradeKey.publicKey, vault)), [
     payer,
     upgradeKey,
   ]);
   console.log(`upgrade authority → vault (was ${upgradeKey.publicKey.toBase58()})`);
 
-  // 3. The federation authority: proposed now, taken when the multisig signs accept_authority.
+  // The federation authority moves once the multisig executes accept_authority.
   await program.methods
     .proposeAuthority(vault)
     .accountsPartial({ federationConfig: federationConfigPda(programId), authority: authorityKey.publicKey })
@@ -259,6 +244,11 @@ async function main() {
   const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
   const programId = new PublicKey(flag(args, "program-id") ?? idl.address);
 
+  if (!["create", "propose-accept", "approve", "execute", "status"].includes(command)) {
+    throw new Error(
+      "usage: setup_multisig.ts create --members <pk,...> --threshold N --timelock SECS [--payer|--upgrade-authority|--authority|--creator key.json] | propose-accept | approve | execute --member key.json [--index N] | status"
+    );
+  }
   if (command === "create") return create(connection, programId, args);
   const state = readState();
   if (command === "status") return status(connection, state);
@@ -282,7 +272,7 @@ async function main() {
     );
     return console.log(`executed proposal ${transactionIndex}`);
   }
-  throw new Error(`unknown command ${command ?? ""}: create | propose-accept | approve | execute | status`);
+  throw new Error(`unknown command ${command}`);
 }
 
 main().catch((err) => {

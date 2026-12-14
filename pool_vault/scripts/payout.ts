@@ -1,5 +1,4 @@
-// A join-split's payout commitment (programs/zcrypt/src/payout.rs): settlement, by the operator or
-// the owner after `SELF_SETTLE_DELAY_SECS`, must pay exactly the wallet and amount it names.
+// A join-split's payout commitment (programs/zcrypt/src/payout.rs).
 
 import { createHash } from "crypto";
 import { BN } from "@coral-xyz/anchor";
@@ -35,9 +34,7 @@ export function payoutCommitment(opening: PayoutOpening): Buffer {
     .digest();
 }
 
-/// The intent envelope's ephemeral X25519 key for a spend of the note at `leafIndex` of `assetId`:
-/// derived from the owner's view key, so the owner can derive the payout salt again after a re-sign
-/// and settle the withdrawal itself. A leaf is spent once, so the key is used once.
+/// The envelope's ephemeral X25519 key, derived from the view key so the owner can re-derive the payout salt.
 export function joinSplitEphemeralKey(viewPrivate: Buffer, assetId: number, leafIndex: number): Uint8Array {
   const where = Buffer.alloc(5);
   where.writeUInt8(assetId, 0);
@@ -45,20 +42,17 @@ export function joinSplitEphemeralKey(viewPrivate: Buffer, assetId: number, leaf
   return Uint8Array.from(createHash("sha256").update(EPHEMERAL_DOMAIN).update(viewPrivate).update(where).digest());
 }
 
-/// The payout commitment's salt: from the envelope's shared secret, which only the sender and the
-/// federation can compute, so it needs no room in the intent.
+/// The payout commitment's salt, derived from the envelope's shared secret.
 export function payoutSalt(sharedSecret: Buffer, ephemeralPubkey: Buffer): Buffer {
   return createHash("sha256").update(SALT_DOMAIN).update(sharedSecret).update(ephemeralPubkey).digest().subarray(0, PAYOUT_SALT_LEN);
 }
 
-/// The most a withdrawal may pay its wallet (`payout::max_payout`): what it takes out less the
-/// relayer fee and the withdrawal fee.
+/// The most a withdrawal may pay its wallet (`payout::max_payout`).
 export function maxPayout(owed: bigint, relayerFee: bigint, withdrawFeeBps: number): bigint {
   const net = owed - relayerFee;
   return net - poolWithdrawalFee(net, withdrawFeeBps);
 }
 
-/// The opening as the program's `PayoutOpening` argument.
 export function openingArg(opening: PayoutOpening) {
   return { recipient: opening.recipient, amount: new BN(opening.amount.toString()), salt: [...opening.salt] };
 }

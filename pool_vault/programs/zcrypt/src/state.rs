@@ -74,8 +74,7 @@ impl SplPoolAsset {
         (amount as u128 * bps / 10_000) as u64
     }
 
-    /// The withdrawal fee rate for an operation created at `created_at`: the lower of the old and new
-    /// rate for `POOL_FEE_GRACE_SECS` after a change (`scripts/pool_fees.ts` `withdrawFeeBpsAt`).
+    /// The withdrawal fee rate at `created_at`: the lower of old and new for `POOL_FEE_GRACE_SECS` after a change.
     pub fn withdraw_fee_bps_at(&self, created_at: i64) -> u16 {
         let bps = if created_at < self.withdraw_fee_changed_at.saturating_add(POOL_FEE_GRACE_SECS) {
             self.withdraw_fee_bps.min(self.prev_withdraw_fee_bps)
@@ -106,8 +105,7 @@ pub struct JoinSplitOpRecord {
     pub tag: [u8; AEAD_TAG_LEN],
     pub ciphertext: Vec<u8>,
     pub bump: u8,
-    /// Bound into the proof: `payout::commitment` of the wallet settlement must pay and how much.
-    /// Every operation has one, so a withdrawal looks like any other until it is settled.
+    /// Bound into the proof: the wallet settlement must pay and how much (zero for non-withdrawals).
     pub payout_commitment: [u8; 32],
 }
 

@@ -1,5 +1,4 @@
-// Refreshes federation/sanctioned_addresses.ts from OFAC's SDN list: the Solana and Zcash addresses
-// it designates. Run before each deploy: npx ts-node -T scripts/update_sanctions_list.ts [sdn.xml]
+// Regenerates federation/sanctioned_addresses.ts from OFAC's SDN list: npx ts-node -T scripts/update_sanctions_list.ts [sdn.xml]
 
 import { readFileSync, writeFileSync } from "fs";
 import * as path from "path";

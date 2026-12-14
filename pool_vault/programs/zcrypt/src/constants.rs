@@ -21,7 +21,6 @@ pub const NULLIFIER_BUCKETS: u16 = 4096;
 /// Binds a join-split proof to the operation that carries it.
 pub const JOIN_SPLIT_EXT_DOMAIN: &[u8] = b"join_split_v3";
 
-/// 208, not the 240 it was: the payout commitment took the other 32 bytes of the transaction.
 pub const JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN: usize = 208;
 
 pub const JOIN_SPLIT_INPUTS: usize = 2;
@@ -44,7 +43,6 @@ pub const VAULT_OP_SEED: &[u8] = b"vault_op";
 /// Binds a vault operation's proof to the operation carrying it.
 pub const VAULT_OP_EXT_DOMAIN: &[u8] = b"vault_op_v1";
 
-/// Domain of a join-split's payout commitment: who settlement must pay, and how much.
 pub const PAYOUT_COMMITMENT_DOMAIN: &[u8] = b"zcrypt_payout_v1";
 pub const PAYOUT_SALT_LEN: usize = 16;
 /// How long the operator has to settle an operation before its owner may settle it.

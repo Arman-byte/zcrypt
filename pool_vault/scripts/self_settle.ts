@@ -1,6 +1,4 @@
-// A user settling their own withdrawal when the operator hasn't for `SELF_SETTLE_DELAY_SECS`
-// (`self_settle_join_split`). Everything it needs comes from the wallet's note keys and the chain:
-// the user re-derives each spend's envelope key, reads back its own intent, and opens the commitment.
+// Settles a user's own withdrawal the operator hasn't, from the wallet's note keys and the chain alone.
 
 import { Program } from "@coral-xyz/anchor";
 import { Keypair, PublicKey } from "@solana/web3.js";
@@ -25,9 +23,7 @@ export interface StuckWithdrawal {
   settleableAt: number;
 }
 
-/// The withdrawals among `spentLeaves` (this wallet's notes the chain shows spent, each with its
-/// nullifier) that are still waiting for settlement. Reads every pending record and matches them
-/// here, so the RPC never learns which ones are this wallet's.
+/// This wallet's unsettled withdrawals; reads every pending record so the RPC can't tell which are ours.
 export async function findStuckWithdrawals(args: {
   program: Program<Zcrypt>;
   viewing: NoteViewingKey;
@@ -81,8 +77,7 @@ export async function findStuckWithdrawals(args: {
   return found;
 }
 
-/// Settles one stuck withdrawal. `caller` pays the transaction and both token accounts' rent if they
-/// are missing; it is public, so a caller tied to the user links them to the stealth wallet.
+/// Settles one stuck withdrawal; `caller` pays the fees and is seen beside the withdrawal.
 export async function selfSettleWithdrawal(program: Program<Zcrypt>, caller: Keypair, stuck: StuckWithdrawal): Promise<string> {
   const splPoolAsset = splPoolAssetPda(program.programId, stuck.assetId);
   const asset = await program.account.splPoolAsset.fetch(splPoolAsset);

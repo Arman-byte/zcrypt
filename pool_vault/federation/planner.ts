@@ -198,7 +198,6 @@ export function planJoinSplitSettlement(ops: UnsettledJoinSplitOp[]): JoinSplitS
     asset.opIds.push(op.id);
     asset.openings.push(payoutOpening(op));
     if (op.action === "WithdrawToSolana") {
-      // What the operation committed to: neither the operator nor anyone else can change it now.
       const amountZat = op.payoutAmount!;
       asset.withdrawFeeValue += op.owed - op.feeZat - amountZat;
       if (amountZat > 0n) {

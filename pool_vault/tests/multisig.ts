@@ -21,7 +21,6 @@ const keyFile = (name: string, key: Keypair) => {
   return file;
 };
 
-/// Runs the script; returns its output, or throws with it.
 function run(...args: string[]): string {
   try {
     return execFileSync("node", [TS_NODE, "-T", "-P", path.resolve("tsconfig.json"), SCRIPT, ...args], {

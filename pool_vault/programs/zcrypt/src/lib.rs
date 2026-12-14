@@ -232,8 +232,7 @@ pub mod zcrypt {
         instructions::liquidity_vault::net_handler(ctx, net_value, net_shares)
     }
 
-    /// Operator-only: pays each operation exactly what its payout commitment names, and the rest to
-    /// the operator.
+    /// Operator-only: pays each operation exactly what its payout commitment names, the rest to the operator.
     pub fn settle_join_split_batch<'info>(
         ctx: Context<'_, '_, 'info, 'info, SettleJoinSplitBatch<'info>>,
         asset_id: u8,

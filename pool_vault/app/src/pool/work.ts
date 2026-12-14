@@ -180,7 +180,6 @@ export interface JoinSplitProveResult {
   tag?: number[];
   /// Where a withdrawal lands: this spend's own stealth wallet.
   destination?: string;
-  /// Present for a spend: binds who settlement pays.
   payoutCommitment?: number[];
   ephemeralPubkeyHex?: string;
 }

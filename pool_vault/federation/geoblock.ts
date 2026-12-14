@@ -1,10 +1,8 @@
-// Refusing visitors from comprehensively sanctioned places, by the country Cloudflare puts on each
-// request (`CF-IPCountry`). Counsel sets the final list before mainnet. Nothing about a visitor is kept.
+// Refuses visitors whose Cloudflare `CF-IPCountry` is on the blocked list; nothing about a visitor is kept.
 
 import type { IncomingHttpHeaders } from "http";
 
-/// OFAC's comprehensive embargoes: Cuba, Iran, North Korea, Syria. Crimea, Donetsk and Luhansk are
-/// sanctioned too, but a country header can't tell them apart from the rest of Ukraine.
+/// OFAC's comprehensive embargoes; a country header can't single out occupied regions of Ukraine.
 export const DEFAULT_BLOCKED_COUNTRIES = ["CU", "IR", "KP", "SY"];
 
 export const GEOBLOCK_MESSAGE =
@@ -21,8 +19,7 @@ export function geoblockFromEnv(value: string | undefined): Set<string> {
   return new Set(codes);
 }
 
-/// Whether the request comes from a blocked country. No header (a local request) or Cloudflare's
-/// "XX" (unknown) and "T1" (Tor) are let through: Tor is a supported way in, not a place.
+/// Whether the request comes from a blocked country; local, unknown ("XX") and Tor ("T1") requests pass.
 export function blockedCountry(headers: IncomingHttpHeaders, blocked: Set<string>): boolean {
   const raw = headers["cf-ipcountry"];
   const country = (Array.isArray(raw) ? raw[0] : raw)?.trim().toUpperCase();

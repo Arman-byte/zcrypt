@@ -46,9 +46,7 @@ pub struct SettleJoinSplitBatch<'info> {
     pub token_program: Interface<'info, TokenInterface>,
 }
 
-/// Remaining accounts: `op_count` operation records, then the relayer that paid each one's rent,
-/// then one token account per opening (ignored, and conventionally the operator's own, for an
-/// opening that pays no wallet). Each record is paid exactly what its payout commitment names.
+/// Remaining accounts: `op_count` records, their rent payers, then one token account per opening.
 pub fn handler<'info>(
     ctx: Context<'_, '_, 'info, 'info, SettleJoinSplitBatch<'info>>,
     asset_id: u8,
@@ -132,7 +130,6 @@ pub(crate) fn transfer_from_pool<'info>(
     asset_id: u8,
     amount: u64,
 ) -> Result<()> {
-    // Value that is owed is value that leaves.
     require_keys_neq!(*to.key, vault.key(), ZcryptError::SettlementBatchInvalid);
     let asset_id_bytes = [asset_id];
     let asset_seeds: &[&[u8]] = &[SPL_POOL_ASSET_SEED, &asset_id_bytes, &[asset.bump]];

@@ -27,8 +27,7 @@ export interface JoinSplitPayload {
   recipient?: string;
   zcashAddress?: string;
   refundTo?: RefundAddress;
-  /// What a withdrawal's wallet is paid, as committed (`scripts/payout.ts`). The commitment's salt
-  /// isn't carried: both ends derive it from the envelope's key exchange.
+  /// What a withdrawal's wallet is paid, as committed (`scripts/payout.ts`); the salt is derived, not carried.
   payoutAmount?: bigint;
 }
 
