@@ -2,7 +2,7 @@ import * as anchor from "@coral-xyz/anchor";
 import { Connection, Keypair } from "@solana/web3.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import * as path from "path";
-import { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import { Zcrypt } from "../target/types/zcrypt";
 import { MARKETS, MINTS } from "./markets/addresses";
 import { AssetLeafSource } from "./join_split";
 
@@ -125,13 +125,13 @@ export function saveKeypair(name: string, keypair: Keypair): void {
 }
 
 export function loadIdl(): any {
-  return JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8"));
+  return JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
 }
 
 /// The pool program, for building instructions a stealth wallet signs itself.
-export function readOnlyProgram(connection: Connection): anchor.Program<SolZcashBridge> {
+export function readOnlyProgram(connection: Connection): anchor.Program<Zcrypt> {
   const provider = new anchor.AnchorProvider(connection, new anchor.Wallet(Keypair.generate()), { commitment: "confirmed" });
-  return new anchor.Program<SolZcashBridge>(loadIdl(), provider);
+  return new anchor.Program<Zcrypt>(loadIdl(), provider);
 }
 
 /// The leaf indexer over HTTP, as the app reaches it: whole assets only.

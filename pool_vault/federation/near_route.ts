@@ -1,5 +1,6 @@
 // The relayer's half of the ways in and out through NEAR Intents (scripts/one_click.ts).
 
+import { SANCTIONED_MESSAGE, isSanctionedSolana, isSanctionedZcash } from "./sanctions";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import * as path from "path";
 import { ed25519 } from "@noble/curves/ed25519";
@@ -128,7 +129,7 @@ export class NearRoute {
   ) {
     const idl =
       options.idl ??
-      JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8"));
+      JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
     const deposit = idl.instructions.find((instruction: { name: string }) => instruction.name === "pool_deposit_asset");
     if (!deposit) throw new Error("the IDL has no pool_deposit_asset");
     this.depositDiscriminator = Buffer.from(deposit.discriminator);
@@ -191,6 +192,7 @@ export class NearRoute {
     if (typeof body.refundTo !== "string" || !/^(u1|utest1|uregtest1|t1|t3)[0-9a-zA-Z]{20,500}$/.test(body.refundTo)) {
       throw new RelayerError(400, "refundTo must be a Zcash unified or transparent address");
     }
+    if (isSanctionedSolana(body.recipient) || isSanctionedZcash(body.refundTo)) throw new RelayerError(451, SANCTIONED_MESSAGE);
 
     const request = zecInQuoteRequest({
       amountOut: size + this.shieldFeeZat,
@@ -217,6 +219,7 @@ export class NearRoute {
     } catch {
       throw new RelayerError(400, "refundTo must be a Solana address");
     }
+    if (isSanctionedZcash(body.recipient) || isSanctionedSolana(body.refundTo)) throw new RelayerError(451, SANCTIONED_MESSAGE);
     const request = zecOutQuoteRequest({
       originAsset: origin.assetId,
       amountIn: amount,

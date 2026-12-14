@@ -145,8 +145,14 @@ async function main(): Promise<void> {
   const first = await deposit("deposit");
   console.log(`  a ${zec(first.amount)} note is in the pool at position ${first.spend[0]}`);
   console.log("withdraw: proving (a second or two)…");
-  const withdrawn = await withdrawFromPool(relayer, first, { ...spendOptions, owed: first.amount });
-  console.log(`  ${zec(first.amount - fee)} goes to stealth wallet ${withdrawn.destination.toBase58()}`);
+  const connection = new Connection(process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899", "confirmed");
+  const zecPoolAsset = (await readPoolAssets(connection, programId)).find((entry) => entry.assetId === zecAsset);
+  const withdrawn = await withdrawFromPool(relayer, first, {
+    ...spendOptions,
+    owed: first.amount,
+    withdrawFeeBps: zecPoolAsset?.withdrawFeeBps ?? 0,
+  });
+  console.log(`  ${zec(withdrawn.amount)} goes to stealth wallet ${withdrawn.destination.toBase58()}`);
 
   const second = await deposit("exit: funding a second note first");
   const { address: payoutAddress } = await bridge<{ address: string }>("/__playground/new-address", { accountUuid: stack.userAccount });
@@ -299,6 +305,7 @@ async function nearDeposit(info: RelayerInfo, relayer: RelayerClient, indexer: I
       relayerKey: new PublicKey(info.relayer),
       fee: publishedFee(info, asset.assetId),
       owed: size,
+      withdrawFeeBps: asset.withdrawFeeBps ?? 0,
       artifacts,
     }
   );
@@ -369,6 +376,7 @@ async function nearSwapExit(
       relayerKey: new PublicKey(info.relayer),
       fee: publishedFee(info, asset.assetId),
       owed: note.amount,
+      withdrawFeeBps: asset.withdrawFeeBps ?? 0,
       artifacts,
     }
   );

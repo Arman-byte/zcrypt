@@ -369,7 +369,7 @@ async function main(): Promise<void> {
   const opsPerWindow = envNumber("RELAYER_OPS_PER_WINDOW", DEFAULT_OPS_PER_WINDOW);
   const windowMs = envNumber("RELAYER_WINDOW_MS", DEFAULT_WINDOW_MS);
   const programId = new PublicKey(
-    JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8")).address
+    JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8")).address
   );
   const configuredAssets = envIds("RELAYER_ASSETS");
   const assetIds = await poolAssetIds(connection, programId);

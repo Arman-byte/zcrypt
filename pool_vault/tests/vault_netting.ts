@@ -44,15 +44,15 @@ async function rejects(promise: Promise<unknown>, pattern: RegExp): Promise<void
 }
 
 describe("vault netting", () => {
-  it("an intent survives the round trip through its 240 bytes", () => {
+  it("an intent survives the round trip through its 208 bytes", () => {
     const intent = { sumIn: 40_000n, sumOut: 39_999n, salt: salt() };
     const bytes = encodeVaultOpIntent(intent);
-    assert.equal(bytes.length, 240, "the same size as every other join-split intent");
+    assert.equal(bytes.length, 208, "the same size as every other join-split intent");
     assert.deepEqual(decodeVaultOpIntent(bytes), intent);
   });
 
   it("a spend's intent is never read as a vault operation's", () => {
-    const spend = Buffer.alloc(240);
+    const spend = Buffer.alloc(208);
     spend[0] = 3; // OpAction.Internal
     assert.throws(() => decodeVaultOpIntent(spend), /not a vault operation/);
   });

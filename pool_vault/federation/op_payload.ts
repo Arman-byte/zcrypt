@@ -19,7 +19,7 @@ export const STEALTH_TOPUP_LAMPORTS = 30_000_000n;
 const BN254_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 /// `JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN` in constants.rs.
-export const JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN = 240;
+export const JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN = 208;
 
 /// What a join-split's encrypted intent carries.
 export interface JoinSplitPayload {
@@ -27,6 +27,9 @@ export interface JoinSplitPayload {
   recipient?: string;
   zcashAddress?: string;
   refundTo?: RefundAddress;
+  /// What a withdrawal's wallet is paid, as committed (`scripts/payout.ts`). The commitment's salt
+  /// isn't carried: both ends derive it from the envelope's key exchange.
+  payoutAmount?: bigint;
 }
 
 /// A pool note address, as the intent carries it.
@@ -44,10 +47,10 @@ const JS_ADDRESS_LEN = JS_RECIPIENT + JS_RECIPIENT_LEN;
 const JS_ADDRESS = JS_ADDRESS_LEN + 2;
 const JS_REFUND_VIEW_LEN = 32;
 const JS_REFUND_VIEW = JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN - JS_REFUND_VIEW_LEN;
+/// A withdrawal names no Zcash address, so its payout amount sits where one would.
+const JS_PAYOUT_AMOUNT = JS_ADDRESS;
 /// The most an address may take, so the refund view key always has its room.
 export const JOIN_SPLIT_ADDRESS_MAX = JS_REFUND_VIEW - JS_ADDRESS;
-/// What a decoder accepts: the old layout's limit, before the refund key.
-const JS_ADDRESS_MAX_LEGACY = JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN - JS_ADDRESS;
 
 export function encodeJoinSplitPayload(payload: JoinSplitPayload): Buffer {
   const out = Buffer.alloc(JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN);
@@ -69,11 +72,17 @@ export function encodeJoinSplitPayload(payload: JoinSplitPayload): Buffer {
     throw new Error(
       `a Zcash address over ${JOIN_SPLIT_ADDRESS_MAX} bytes doesn't fit a join-split's intent ` +
         `(the transaction size limit sets this — see JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN). ` +
-        `A unified address with an Orchard receiver fits; one carrying Orchard and Sapling does not.`
+        `An Orchard-only unified address fits; one that also carries Sapling or a testnet transparent receiver does not.`
     );
   }
   out.writeUInt16LE(address.length, JS_ADDRESS_LEN);
   address.copy(out, JS_ADDRESS);
+
+  if (payload.payoutAmount !== undefined) {
+    if (payload.action !== OpAction.WithdrawToSolana) throw new Error("only a withdrawal pays a wallet");
+    if (address.length > 0) throw new Error("a withdrawal names no Zcash address");
+    out.writeBigUInt64LE(payload.payoutAmount, JS_PAYOUT_AMOUNT);
+  }
   return out;
 }
 
@@ -91,12 +100,12 @@ export function decodeJoinSplitPayload(plaintext: Buffer): JoinSplitPayload {
     throw new Error(`unknown action ${action}`);
   }
   const addressLen = plaintext.readUInt16LE(JS_ADDRESS_LEN);
-  if (addressLen > JS_ADDRESS_MAX_LEGACY) throw new Error("address length is out of range");
+  if (addressLen > JOIN_SPLIT_ADDRESS_MAX) throw new Error("address length is out of range");
 
   const payload: JoinSplitPayload = { action };
   const slot = plaintext.subarray(JS_RECIPIENT, JS_RECIPIENT + JS_RECIPIENT_LEN);
   if (action === OpAction.ExitToZcash) {
-    if (addressLen <= JOIN_SPLIT_ADDRESS_MAX && slot.some((byte) => byte !== 0)) {
+    if (slot.some((byte) => byte !== 0)) {
       const refundTo = {
         notePubkey: BigInt("0x" + Buffer.from(slot).toString("hex")),
         viewPubkey: Buffer.from(plaintext.subarray(JS_REFUND_VIEW)),
@@ -111,6 +120,10 @@ export function decodeJoinSplitPayload(plaintext: Buffer): JoinSplitPayload {
     payload.recipient = new PublicKey(slot).toBase58();
   }
   if (addressLen > 0) payload.zcashAddress = plaintext.subarray(JS_ADDRESS, JS_ADDRESS + addressLen).toString("utf8");
+  if (action === OpAction.WithdrawToSolana && addressLen === 0) {
+    const amount = plaintext.readBigUInt64LE(JS_PAYOUT_AMOUNT);
+    if (amount > 0n) payload.payoutAmount = amount;
+  }
   return payload;
 }
 

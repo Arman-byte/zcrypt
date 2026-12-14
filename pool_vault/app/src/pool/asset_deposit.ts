@@ -8,7 +8,7 @@ import {
   createSyncNativeInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import idl from "@repo/target/idl/sol_zcash_bridge.json";
+import idl from "@repo/target/idl/zcrypt.json";
 import { eventAuthorityPda, nullifierBucketPda, poolAssetTreePda, poolAssetVaultPda, splPoolAssetPda } from "@repo/scripts/join_split";
 import { poolDepositFee } from "@repo/scripts/pool_fees";
 

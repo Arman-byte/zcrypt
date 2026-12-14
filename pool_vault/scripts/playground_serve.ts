@@ -17,7 +17,7 @@ import * as http from "http";
 import { spawn, ChildProcess } from "child_process";
 import * as os from "os";
 import * as path from "path";
-import { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import { Zcrypt } from "../target/types/zcrypt";
 import { AssetLeafIndexer, MAX_PAGE_BYTES } from "../federation/leaf_indexer";
 import { createLeafIndexerServer } from "../federation/leaf_indexer_server";
 import { STOCK_TOPUP_MEMO } from "../federation/memo";
@@ -152,7 +152,7 @@ async function main() {
   const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(walletPath, "utf8"))));
   const connection = new Connection(SOLANA_RPC_URL, "confirmed");
   const provider = new anchor.AnchorProvider(connection, new anchor.Wallet(payer), { commitment: "confirmed" });
-  const program = new anchor.Program<SolZcashBridge>(loadIdl(), provider);
+  const program = new anchor.Program<Zcrypt>(loadIdl(), provider);
 
   const authority = Keypair.generate();
   const operator = Keypair.generate();
@@ -637,7 +637,7 @@ function demoUsdcFloat(connection: Connection, airdrop: (to: PublicKey, sol: num
 
 async function runProductionProcesses(args: {
   connection: Connection;
-  program: anchor.Program<SolZcashBridge>;
+  program: anchor.Program<Zcrypt>;
   operator: Keypair;
   relayerKey: Keypair;
   trader: Keypair;

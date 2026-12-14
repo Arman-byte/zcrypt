@@ -11,8 +11,9 @@ import {
   generateJoinSplitProof,
   joinSplitExtDataHash,
 } from "./join_split";
-import { encryptComplianceEnvelope } from "./stealth";
+import { encryptComplianceEnvelope, senderSharedSecret } from "./stealth";
 import { shieldedPayloadHash } from "./sol_pool";
+import { NO_RECIPIENT, joinSplitEphemeralKey, payoutCommitment, payoutSalt } from "./payout";
 
 /// What `Relayer.joinSplit` and the relayer server's `/v1/join-split` accept.
 export interface JoinSplitRequestBody {
@@ -32,6 +33,8 @@ export interface JoinSplitRequestBody {
   /// Always exactly `JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN` bytes, whatever the action.
   ciphertext: number[];
   tag: number[];
+  /// `scripts/payout.ts`: who settlement must pay, and how much, committed and bound into the proof.
+  payoutCommitment: number[];
 }
 
 export interface JoinSplitSpend {
@@ -65,17 +68,37 @@ export async function buildJoinSplitRequest(
     fee: bigint;
     /// What leaves the pool: the recipient's share plus the fee.
     owed: bigint;
+    /// What a withdrawal's wallet receives: `owed` less the relayer and withdrawal fees.
+    payoutAmount?: bigint;
     outputs?: JoinSplitOutputs;
     artifacts?: JoinSplitProvingArtifacts;
     random?: (n: number) => Uint8Array;
   }
 ): Promise<JoinSplitRequestBody> {
   const random = options.random ?? ((n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n)));
-  const intent =
-    options.intent.action === OpAction.ExitToZcash && !options.intent.refundTo
+  if (spend.inputs.length === 0) throw new Error("a join-split spends one or two notes");
+  const withdrawal = options.intent.action === OpAction.WithdrawToSolana;
+  if (withdrawal && (!options.intent.recipient || options.payoutAmount === undefined)) {
+    throw new Error("a withdrawal names its wallet and what that wallet is paid");
+  }
+  if (!withdrawal && options.payoutAmount !== undefined) throw new Error("only a withdrawal pays a wallet");
+  if (withdrawal && options.payoutAmount! > options.owed - options.fee) {
+    throw new Error("a withdrawal can't pay its wallet more than it takes out less the relayer fee");
+  }
+  const compliancePublicKey = Buffer.from(options.compliancePublicKey);
+  const ephemeral = joinSplitEphemeralKey(options.viewing.viewPrivate, spend.assetId, spend.inputs[0].leafIndex);
+  const intent: JoinSplitPayload = {
+    ...(options.intent.action === OpAction.ExitToZcash && !options.intent.refundTo
       ? { ...options.intent, refundTo: options.viewing.address }
-      : options.intent;
-  const envelope = encryptComplianceEnvelope(Buffer.from(options.compliancePublicKey), encodeJoinSplitPayload(intent));
+      : options.intent),
+    ...(withdrawal ? { payoutAmount: options.payoutAmount } : {}),
+  };
+  const envelope = encryptComplianceEnvelope(compliancePublicKey, encodeJoinSplitPayload(intent), ephemeral);
+  const salt = payoutSalt(senderSharedSecret(ephemeral, compliancePublicKey), envelope.ephemeralPubkey);
+  const opening = withdrawal
+    ? { recipient: new PublicKey(options.intent.recipient!), amount: options.payoutAmount!, salt }
+    : { recipient: NO_RECIPIENT, amount: 0n, salt };
+  const commitment = payoutCommitment(opening);
   const payload = {
     ephemeralPubkey: envelope.ephemeralPubkey,
     iv: envelope.iv,
@@ -107,7 +130,8 @@ export async function buildJoinSplitRequest(
     options.relayer,
     options.fee,
     shieldedPayloadHash(payload),
-    notes
+    notes,
+    commitment
   );
   const proof = await generateJoinSplitProof(
     [inputs[0], inputs[1]],
@@ -132,5 +156,6 @@ export async function buildJoinSplitRequest(
     iv: [...envelope.iv],
     ciphertext: [...envelope.ciphertext],
     tag: [...envelope.tag],
+    payoutCommitment: [...commitment],
   };
 }

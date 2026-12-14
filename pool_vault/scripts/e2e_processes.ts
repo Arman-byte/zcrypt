@@ -10,7 +10,7 @@ import {
   getAccount,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import { Zcrypt } from "../target/types/zcrypt";
 import { AssetLeafIndexer } from "../federation/leaf_indexer";
 import { OwnAssetNotes, shieldToSelf } from "../federation/own_notes";
 import { OpAction } from "../federation/op_payload";
@@ -92,7 +92,7 @@ async function main() {
   const user = loadKeypair("user");
   if (!user) throw new Error("no playground user key");
   const connection = new Connection(SOLANA_RPC_URL, "confirmed");
-  const program = new anchor.Program<SolZcashBridge>(
+  const program = new anchor.Program<Zcrypt>(
     loadIdl(),
     new anchor.AnchorProvider(connection, new anchor.Wallet(user), { commitment: "confirmed" })
   );

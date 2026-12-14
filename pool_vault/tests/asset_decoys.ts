@@ -153,7 +153,7 @@ describe("asset cover: a real cover", function () {
       ciphertext: Buffer.from(body.ciphertext),
       tag: Buffer.from(body.tag),
     };
-    const ext = await joinSplitExtDataHash(ASSET, wallet.publicKey, FEE, shieldedPayloadHash(payload), body.notes.map((n) => Buffer.from(n)));
+    const ext = await joinSplitExtDataHash(ASSET, wallet.publicKey, FEE, shieldedPayloadHash(payload), body.notes.map((n) => Buffer.from(n)), Buffer.from(body.payoutCommitment));
     const verified = await new JoinSplitProofVerifier().verify(body, publicAmountField(0n, owed), ext);
     assert.isTrue(verified, "the proof verifies for the owed the program will pay");
 
@@ -175,7 +175,7 @@ describe("asset cover: a real cover", function () {
       ciphertext: Buffer.from(body.ciphertext),
       tag: Buffer.from(body.tag),
     };
-    const ext = await joinSplitExtDataHash(ASSET, wallet.publicKey, FEE, shieldedPayloadHash(payload), body.notes.map((n) => Buffer.from(n)));
+    const ext = await joinSplitExtDataHash(ASSET, wallet.publicKey, FEE, shieldedPayloadHash(payload), body.notes.map((n) => Buffer.from(n)), Buffer.from(body.payoutCommitment));
     assert.isTrue(await new JoinSplitProofVerifier().verify(body, publicAmountField(0n, largest + FEE), ext), "a two-input proof verifies");
     assert.isNull(await cover.nextOp(ASSET), "both notes are in that cover");
   });

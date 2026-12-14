@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "fs";
 import * as anchor from "@coral-xyz/anchor";
 import { Keypair, PublicKey } from "@solana/web3.js";
 
-import type { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import type { Zcrypt } from "../target/types/zcrypt";
 import { AssetLeafSource, JoinSplitProvingArtifacts, NOTE_TYPE_VALUE, NoteViewingKey, deriveNoteAddress } from "../scripts/join_split";
 import { noteSeedFromKeypair } from "../scripts/note_derivation";
 import { VaultOpRequestBody, buildVaultOpRequest } from "../scripts/vault_op_request";
@@ -47,7 +47,7 @@ export class VaultCover {
 
   constructor(
     private readonly options: {
-      program: anchor.Program<SolZcashBridge>;
+      program: anchor.Program<Zcrypt>;
       /// The relayer's key: the float's seed, and the payer of its top-ups.
       wallet: Keypair;
       /// The operator, whom every vault operation's proof names as signer.

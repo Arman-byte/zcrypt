@@ -1,7 +1,7 @@
 // What the app reads straight from Solana, rather than being told.
 
 import { BorshAccountsCoder, utils } from "@coral-xyz/anchor";
-import idl from "@repo/target/idl/sol_zcash_bridge.json";
+import idl from "@repo/target/idl/zcrypt.json";
 import { Connection, PublicKey } from "@solana/web3.js";
 import type { PoolAsset } from "../pool/asset_deposit";
 

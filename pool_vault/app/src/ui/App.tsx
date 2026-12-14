@@ -9,6 +9,7 @@ import { DEMO_WALLET_LABEL, DemoApi } from "../demo";
 import { obliviousTransport } from "../api/oblivious";
 import type { PlaygroundApi } from "../playground";
 import { Session } from "../pool/session";
+import { SANCTIONED_MESSAGE, isSanctionedSolana } from "@repo/federation/sanctions";
 import { EmptyState, IconName, Icon, Mark, Notice, PageHeader, Spinner, StatusStrip } from "./components";
 import { tokenOf } from "./format";
 import { AssetPool } from "./AssetPool";
@@ -243,6 +244,11 @@ function Shell() {
   }, [session, forget]);
 
   const startSession = (next: Session) => {
+    if (isSanctionedSolana(next.signer.publicKey.toBase58())) {
+      void next.close();
+      setAccountNotice(SANCTIONED_MESSAGE);
+      return;
+    }
     setAccountNotice(null);
     setSession(next);
   };

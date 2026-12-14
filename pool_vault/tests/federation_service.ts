@@ -15,6 +15,7 @@ import { FederationState } from "../federation/state";
 import { coverOwed, parseCoverReturnUnits } from "../federation/cover_return";
 import { STOCK_TOPUP_MEMO, encodeAssetDepositMemo } from "../federation/memo";
 import { ASSETS, Asset, UnsettledJoinSplitOp } from "../federation/planner";
+import { withPayoutOpening } from "./payout_fixture";
 import { PriceUnavailableError } from "../federation/prices";
 import { UnspentOutput, ZalletRpcError } from "../federation/zallet";
 
@@ -218,7 +219,10 @@ function fakeFederation(options: FakeOptions) {
         return "asset-note-signature";
       },
       // Like the chain: a settled join-split's record is closed and stops being reported.
-      unsettledJoinSplitOps: async () => allOps().filter((op) => !calls.settlements.some((batch) => batch.opIds.includes(op.id))),
+      unsettledJoinSplitOps: async () =>
+        allOps()
+          .filter((op) => !calls.settlements.some((batch) => batch.opIds.includes(op.id)))
+          .map(withPayoutOpening),
       settleJoinSplitBatch: async (batch) => {
         if (options.settleOutcome === "fails") throw new Error("blockhash not found");
         calls.settlements.push({
@@ -1147,7 +1151,7 @@ describe("federation service: exits from phase-2 assets", () => {
       feeZat: OP_FEE,
       createdAt: REQUESTED_AT,
       action: "WithdrawToSolana",
-      recipient: "stealth-wallet",
+      recipient: "So11111111111111111111111111111111111111112",
     };
     const { deps, calls } = fakeFederation({
       outputs: [stockNote(1_000_000_000)],
@@ -2048,7 +2052,7 @@ describe("federation service: without Zcash (ZCASH_BRIDGE=off)", () => {
       feeZat: OP_FEE,
       createdAt: REQUESTED_AT,
       action: "WithdrawToSolana",
-      recipient: "recipient-wallet",
+      recipient: "Recipient9Wa11et111111111111111111111111111",
     };
     const { deps, calls } = fakeFederation({ joinSplitOps: [withdrawal], config: { zcashBridge: false } });
     offline(deps);

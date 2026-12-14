@@ -154,6 +154,8 @@ export interface JoinSplitProveJob {
   payAmount?: string;
   signer: string;
   fee: string;
+  /// What a withdrawal's wallet is paid, decimal: committed in the proof.
+  payoutAmount?: string;
   /// The intent, encrypted here to the federation's key.
   intent?: { action: number; recipient?: string; zcashAddress?: string };
   compliancePublicKey?: Uint8Array;
@@ -178,6 +180,8 @@ export interface JoinSplitProveResult {
   tag?: number[];
   /// Where a withdrawal lands: this spend's own stealth wallet.
   destination?: string;
+  /// Present for a spend: binds who settlement pays.
+  payoutCommitment?: number[];
   ephemeralPubkeyHex?: string;
 }
 
@@ -395,6 +399,7 @@ export async function perform(
           relayer: new PublicKey(job.signer),
           fee: BigInt(job.fee),
           owed,
+          ...(job.payoutAmount === undefined ? {} : { payoutAmount: BigInt(job.payoutAmount) }),
           outputs: job.payTo
             ? {
                 payTo: {
@@ -421,6 +426,7 @@ export async function perform(
         iv: request.iv,
         ciphertext: request.ciphertext,
         tag: request.tag,
+        payoutCommitment: request.payoutCommitment,
         ...(stealth
           ? {
               destination: stealth.destination.toBase58(),

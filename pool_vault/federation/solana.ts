@@ -1,4 +1,4 @@
-// SolanaActions backed by the real sol_zcash_bridge program.
+// SolanaActions backed by the real zcrypt program.
 
 import { VaultChain } from "./vault_chain";
 import * as anchor from "@coral-xyz/anchor";
@@ -29,13 +29,13 @@ import {
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { Percentage } from "@orca-so/common-sdk";
-import type { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import type { Zcrypt } from "../target/types/zcrypt";
 import { ASSETS, Asset, JoinSplitSettlementBatch, OpActionName, UnsettledJoinSplitOp } from "./planner";
 import { STEALTH_TOPUP_LAMPORTS } from "./op_payload";
 import { ASSET_DECIMALS } from "./prices";
 import { OpAction, decodeJoinSplitPayload } from "./op_payload";
 import { NotSentError, SolanaActions, SwapAsset, SwapNotSentError } from "./service";
-import { decryptComplianceEnvelope } from "../scripts/stealth";
+import { complianceSharedSecret, decryptComplianceEnvelope } from "../scripts/stealth";
 import {
   RootOnlyTree,
   emptyNote,
@@ -49,6 +49,7 @@ import {
   splPoolAssetPda,
 } from "../scripts/join_split";
 import { withdrawFeeBpsAt } from "../scripts/pool_fees";
+import { NO_RECIPIENT, openingArg, payoutSalt } from "../scripts/payout";
 
 /// A fresh field element for an unused input slot's key and blinding.
 function randomFieldElement(): bigint {
@@ -78,7 +79,7 @@ type TokenBalances = { owner?: string; mint: string; uiTokenAmount: { amount: st
 
 export class AnchorSolanaActions implements SolanaActions {
   private constructor(
-    private readonly program: anchor.Program<SolZcashBridge>,
+    private readonly program: anchor.Program<Zcrypt>,
     private readonly wallet: Keypair,
     private readonly complianceKey: KeyObject,
     private readonly mints: { zec: PublicKey; usdc: PublicKey },
@@ -104,8 +105,8 @@ export class AnchorSolanaActions implements SolanaActions {
     const provider = new anchor.AnchorProvider(options.connection, new anchor.Wallet(options.wallet), {
       commitment: "confirmed",
     });
-    const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8"));
-    const program = new anchor.Program<SolZcashBridge>(idl, provider);
+    const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
+    const program = new anchor.Program<Zcrypt>(idl, provider);
     const complianceKey = createPrivateKey({
       key: Buffer.concat([X25519_PKCS8_PREFIX, options.complianceKeyRaw]),
       format: "der",
@@ -273,6 +274,7 @@ export class AnchorSolanaActions implements SolanaActions {
         feeZat: BigInt(account.fee.toString()),
         withdrawFeeBps: withdrawFeeBpsAt(fees.get(account.assetId)!, createdAt),
         createdAt,
+        payoutCommitment: Buffer.from(account.payoutCommitment),
       };
       try {
         const plaintext = decryptComplianceEnvelope(this.complianceKey, {
@@ -284,6 +286,11 @@ export class AnchorSolanaActions implements SolanaActions {
         const payload = decodeJoinSplitPayload(plaintext);
         op.action = ACTION_NAMES[payload.action];
         op.recipient = payload.recipient;
+        op.payoutSalt = payoutSalt(
+          complianceSharedSecret(this.complianceKey, Buffer.from(account.ephemeralPubkey)),
+          Buffer.from(account.ephemeralPubkey)
+        );
+        op.payoutAmount = payload.payoutAmount;
         op.zcashAddress = payload.zcashAddress;
         if (payload.refundTo) {
           op.refundTo = {
@@ -311,34 +318,32 @@ export class AnchorSolanaActions implements SolanaActions {
     const asset = await this.program.account.splPoolAsset.fetch(splPoolAsset);
     const writable = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
 
-    const amounts = batch.payouts.map((payout) => payout.amountZat);
-    const owners = batch.payouts.map((payout) => new PublicKey(payout.recipient));
-    const recipients = owners.map((owner) => getAssociatedTokenAddressSync(asset.mint, owner));
-    const setUp = owners.flatMap((owner, i) => [
-      createAssociatedTokenAccountIdempotentInstruction(this.wallet.publicKey, recipients[i], owner, asset.mint),
-      SystemProgram.transfer({
-        fromPubkey: this.wallet.publicKey,
-        toPubkey: owner,
-        lamports: Number(STEALTH_TOPUP_LAMPORTS),
-      }),
-    ]);
-    if (batch.operatorZat > 0n) {
-      const own = getAssociatedTokenAddressSync(asset.mint, this.wallet.publicKey);
-      amounts.push(batch.operatorZat);
-      recipients.push(own);
+    const own = getAssociatedTokenAddressSync(asset.mint, this.wallet.publicKey);
+    const setUp = [createAssociatedTokenAccountIdempotentInstruction(this.wallet.publicKey, own, this.wallet.publicKey, asset.mint)];
+    // One token account per opening: the wallet's for a withdrawal, the operator's own (unused) otherwise.
+    const recipients = batch.openings.map((opening) => {
+      if (opening.recipient.equals(NO_RECIPIENT)) return own;
+      const account = getAssociatedTokenAddressSync(asset.mint, opening.recipient);
       setUp.push(
-        createAssociatedTokenAccountIdempotentInstruction(this.wallet.publicKey, own, this.wallet.publicKey, asset.mint)
+        createAssociatedTokenAccountIdempotentInstruction(this.wallet.publicKey, account, opening.recipient, asset.mint),
+        SystemProgram.transfer({
+          fromPubkey: this.wallet.publicKey,
+          toPubkey: opening.recipient,
+          lamports: Number(STEALTH_TOPUP_LAMPORTS),
+        })
       );
-    }
+      return account;
+    });
 
     return this.program.methods
-      .settleJoinSplitBatch(batch.assetId, opIds.length, amounts.map((amount) => new anchor.BN(amount.toString())))
+      .settleJoinSplitBatch(batch.assetId, opIds.length, batch.openings.map(openingArg))
       .accounts({
         operator: this.wallet.publicKey,
         federationConfig: this.pda(Buffer.from("sol_federation")),
         splPoolAsset,
         mint: asset.mint,
         poolTokenVault: poolAssetVaultPda(this.program.programId, batch.assetId),
+        operatorToken: own,
         tokenProgram: TOKEN_PROGRAM_ID,
       } as any)
       .remainingAccounts([...opIds.map(writable), ...payers.map(writable), ...recipients.map(writable)])

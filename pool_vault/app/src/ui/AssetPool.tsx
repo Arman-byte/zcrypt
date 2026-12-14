@@ -326,6 +326,7 @@ export function AssetPool({
         relayerKey,
         fee,
         owed,
+        withdrawFeeBps,
         onWaiting: () => onStatus("With the relayer, waiting for its submission window. The wait is the privacy."),
       };
       if (kind === "near-exit") {

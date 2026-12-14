@@ -3,7 +3,7 @@ import * as anchor from "@coral-xyz/anchor";
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 
-import type { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import type { Zcrypt } from "../target/types/zcrypt";
 import {
   AssetLeafSource,
   BuiltNote,
@@ -109,7 +109,7 @@ export class OwnAssetNotes {
 }
 
 export async function shieldToSelf(args: {
-  program: anchor.Program<SolZcashBridge>;
+  program: anchor.Program<Zcrypt>;
   wallet: Keypair;
   viewing: NoteViewingKey;
   tree: ClientAssetTree;
@@ -125,7 +125,7 @@ export async function shieldToSelf(args: {
 }
 
 export async function shieldInstruction(args: {
-  program: anchor.Program<SolZcashBridge>;
+  program: anchor.Program<Zcrypt>;
   depositor: PublicKey;
   viewing: NoteViewingKey;
   tree: ClientAssetTree;

@@ -1,6 +1,7 @@
 // Unit tests for the federation's off-chain pieces.
 
 import * as http from "http";
+import { withPayoutOpening } from "./payout_fixture";
 import { POOL_FEE_GRACE_SECS, amountBeforeFee, poolDepositFee, poolWithdrawalFee, withdrawFeeBpsAt } from "../scripts/pool_fees";
 import { AddressInfo } from "net";
 import { assert } from "chai";
@@ -9,6 +10,7 @@ import {
   ASSETS,
   PricedExit,
   UnsettledJoinSplitOp,
+  MAX_SETTLEMENT_OPS,
   planExitPayouts,
   planJoinSplitSettlement,
   splitSwapProceeds,
@@ -467,16 +469,18 @@ describe("federation: Zallet client", () => {
 });
 
 describe("planning a join-split settlement", () => {
-  const op = (over: Partial<UnsettledJoinSplitOp> = {}): UnsettledJoinSplitOp => ({
-    id: "op1",
-    assetId: 3,
-    owed: 11_000n,
-    feeZat: 1_000n,
-    createdAt: 1,
-    action: "WithdrawToSolana",
-    recipient: "Recipient11111111111111111111111111111111111",
-    ...over,
-  });
+  const RECIPIENT = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const op = (over: Partial<UnsettledJoinSplitOp> = {}): UnsettledJoinSplitOp =>
+    withPayoutOpening({
+      id: "op1",
+      assetId: 3,
+      owed: 11_000n,
+      feeZat: 1_000n,
+      createdAt: 1,
+      action: "WithdrawToSolana",
+      recipient: RECIPIENT,
+      ...over,
+    });
 
   const assertBalances = (batch: { totalZat: bigint; operatorZat: bigint }, owed: bigint) =>
     assert.equal(batch.totalZat + batch.operatorZat, owed, "a batch must account for every zat it closes");
@@ -540,6 +544,30 @@ describe("planning a join-split settlement", () => {
       "one bad entry would fail the whole transaction, so it never enters the batch"
     );
     assert.deepEqual(plan.batches[0].opIds, ["fine"]);
+  });
+
+  it("★ settles a withdrawal only as its commitment says: an intent that doesn't open it goes to review", () => {
+    const committed = op({ id: "committed" });
+    const plan = planJoinSplitSettlement([
+      committed,
+      { ...committed, id: "other-amount", payoutAmount: 9_999n },
+      { ...committed, id: "other-wallet", recipient: "So11111111111111111111111111111111111111112" },
+      { ...committed, id: "no-salt", payoutSalt: undefined },
+    ]);
+    assert.deepEqual(plan.needsReview.map((r) => r.id).sort(), ["no-salt", "other-amount", "other-wallet"]);
+    assert.deepEqual(plan.batches[0].openings[0].amount, 10_000n);
+  });
+
+  it("sends to review a withdrawal that commits to more than it may pay after fees", () => {
+    const plan = planJoinSplitSettlement([op({ id: "greedy", payoutAmount: 10_001n })]);
+    assert.match(plan.needsReview[0].problem, /more than the 10000/);
+  });
+
+  it("splits an asset's operations into batches small enough for one transaction", () => {
+    const ops = Array.from({ length: MAX_SETTLEMENT_OPS * 2 + 1 }, (_, i) => op({ id: `op${i}`, createdAt: i }));
+    const plan = planJoinSplitSettlement(ops);
+    assert.deepEqual(plan.batches.map((b) => b.opIds.length), [MAX_SETTLEMENT_OPS, MAX_SETTLEMENT_OPS, 1]);
+    assert.isTrue(plan.batches.every((b) => b.openings.length === b.opIds.length));
   });
 
   it("takes the oldest operations first, so none is passed over forever", () => {

@@ -4,7 +4,7 @@ import * as anchor from "@coral-xyz/anchor";
 import { PublicKey } from "@solana/web3.js";
 import { createHash, randomBytes, randomInt } from "crypto";
 
-import type { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import type { Zcrypt } from "../target/types/zcrypt";
 import { dummyNoteCiphertext, poolAssetTreePda } from "../scripts/join_split";
 import { POOL_TREE_LEVELS, shieldedPayloadHash } from "../scripts/sol_pool";
 import { encryptComplianceEnvelope } from "../scripts/stealth";
@@ -31,7 +31,7 @@ export interface VaultDecoySource {
 
 export class VaultOpDecoys implements VaultDecoySource {
   constructor(
-    private readonly program: anchor.Program<SolZcashBridge>,
+    private readonly program: anchor.Program<Zcrypt>,
     /// Who submits it — the operator, as for every vault operation; bound into the proof like a user's.
     private readonly submitter: PublicKey,
     private readonly intentPubkeyRaw: Buffer,
@@ -46,9 +46,9 @@ export class VaultOpDecoys implements VaultDecoySource {
   }): VaultOpDecoys {
     const { readFileSync } = require("fs") as typeof import("fs");
     const path = require("path") as typeof import("path");
-    const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8"));
+    const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
     const provider = new anchor.AnchorProvider(options.connection, {} as any, { commitment: "confirmed" });
-    return new VaultOpDecoys(new anchor.Program<SolZcashBridge>(idl, provider), options.submitter, options.intentPubkeyRaw);
+    return new VaultOpDecoys(new anchor.Program<Zcrypt>(idl, provider), options.submitter, options.intentPubkeyRaw);
   }
 
   async nextOp(vaultId: number): Promise<any | null> {

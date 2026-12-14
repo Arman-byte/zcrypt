@@ -22,7 +22,7 @@ import {
   buildWhirlpoolClient,
 } from "@orca-so/whirlpools-sdk";
 
-import { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import { Zcrypt } from "../target/types/zcrypt";
 import { UNCAPPED_TIER_LIMITS, programDataPda } from "../scripts/sol_pool";
 import { poolAssetTreePda, poolAssetVaultPda, splPoolAssetPda } from "../scripts/join_split";
 import { liquidityVaultPda, vaultConversionRate } from "../scripts/vault_op";
@@ -55,7 +55,7 @@ describe(`a liquidity vault's real position (Orca ${PAIR.name}, mainnet clone)`,
   const provider = anchor.AnchorProvider.env();
   anchor.setProvider(provider);
   const connection = provider.connection;
-  const program = anchor.workspace.SolZcashBridge as Program<SolZcashBridge>;
+  const program = anchor.workspace.Zcrypt as Program<Zcrypt>;
 
   const federationConfig = PublicKey.findProgramAddressSync([Buffer.from("sol_federation")], program.programId)[0];
   const splPoolAsset = splPoolAssetPda(program.programId, ASSET_ID);

@@ -6,7 +6,7 @@ import { join } from "path";
 import * as anchor from "@coral-xyz/anchor";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 
-import type { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import type { Zcrypt } from "../target/types/zcrypt";
 import {
   AssetLeafSource,
   JoinSplitProvingArtifacts,
@@ -49,7 +49,7 @@ export interface CoverAsset {
 
 export interface AssetDecoyOptions {
   connection: Connection;
-  program: anchor.Program<SolZcashBridge>;
+  program: anchor.Program<Zcrypt>;
   wallet: Keypair;
   leaves: AssetLeafSource;
   assets: CoverAsset[];
@@ -302,10 +302,10 @@ export class AssetDecoys implements AssetDecoySource {
   }
 }
 
-export function relayerProgram(connection: Connection, wallet: Keypair): anchor.Program<SolZcashBridge> {
+export function relayerProgram(connection: Connection, wallet: Keypair): anchor.Program<Zcrypt> {
   const provider = new anchor.AnchorProvider(connection, new anchor.Wallet(wallet), { commitment: "confirmed" });
-  const idl = JSON.parse(readFileSync(join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8"));
-  return new anchor.Program<SolZcashBridge>(idl, provider);
+  const idl = JSON.parse(readFileSync(join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
+  return new anchor.Program<Zcrypt>(idl, provider);
 }
 
 /// The tokens cover knows the common sizes of, by mint.
@@ -316,7 +316,7 @@ const COVER_TOKENS = [
 ];
 
 export async function coverSizesFor(
-  program: anchor.Program<SolZcashBridge>,
+  program: anchor.Program<Zcrypt>,
   assetIds: number[]
 ): Promise<Map<number, { label: string; sizes: bigint[] } | string>> {
   const out = new Map<number, { label: string; sizes: bigint[] } | string>();

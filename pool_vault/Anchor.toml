@@ -6,7 +6,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-sol_zcash_bridge = "5rhtLUUHw9p8opYpvoy1nDXVUAf9QEynpSK6Jj73S6n4"
+zcrypt = "5rhtLUUHw9p8opYpvoy1nDXVUAf9QEynpSK6Jj73S6n4"
 
 [registry]
 url = "https://api.apr.dev"

@@ -1,7 +1,7 @@
 import * as anchor from "@coral-xyz/anchor";
 import { PublicKey } from "@solana/web3.js";
 
-import type { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import type { Zcrypt } from "../target/types/zcrypt";
 import { splPoolAssetPda } from "../scripts/join_split";
 import { MINTS } from "../scripts/markets/addresses";
 
@@ -33,7 +33,7 @@ export function parseNetSteps(raw: string | undefined): Map<number, bigint> | nu
 
 /// Each pool asset's rounding step, for the assets that have one.
 export async function resolveNetSteps(
-  program: anchor.Program<SolZcashBridge>,
+  program: anchor.Program<Zcrypt>,
   assetIds: number[],
   raw: string | undefined
 ): Promise<Map<number, bigint>> {

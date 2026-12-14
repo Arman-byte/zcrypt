@@ -187,10 +187,11 @@ export interface ComplianceEnvelope {
 
 export function encryptComplianceEnvelope(
   complianceViewingPubkeyRaw: Buffer,
-  spendPub: Buffer
+  spendPub: Buffer,
+  /// Fresh and random unless the sender must be able to derive it again (a join-split's, `scripts/payout.ts`).
+  ephemeralPrivate: Uint8Array = x25519.utils.randomPrivateKey()
 ): ComplianceEnvelope {
   if (complianceViewingPubkeyRaw.length !== 32) throw new Error("the federation's key must be 32 raw X25519 bytes");
-  const ephemeralPrivate = x25519.utils.randomPrivateKey();
   const ephemeralPubkeyRaw = Buffer.from(x25519.getPublicKey(ephemeralPrivate));
   const sharedSecret = Buffer.from(x25519.getSharedSecret(ephemeralPrivate, complianceViewingPubkeyRaw));
   const key = deriveEnvelopeKey(sharedSecret, ephemeralPubkeyRaw);
@@ -200,6 +201,24 @@ export function encryptComplianceEnvelope(
   const ciphertext = Buffer.from(sealed.subarray(0, sealed.length - 16));
   const tag = Buffer.from(sealed.subarray(sealed.length - 16));
   return { ephemeralPubkey: ephemeralPubkeyRaw, iv, ciphertext, tag };
+}
+
+/// The envelope's X25519 shared secret, as the federation computes it.
+export function complianceSharedSecret(federationPrivateKey: nodeCrypto.KeyObject, ephemeralPubkeyRaw: Buffer): Buffer {
+  return nodeCrypto.diffieHellman({ privateKey: federationPrivateKey, publicKey: x25519PubkeyFromRaw(ephemeralPubkeyRaw) });
+}
+
+/// The same secret, as the sender computes it from its ephemeral key.
+export function senderSharedSecret(ephemeralPrivate: Uint8Array, complianceViewingPubkeyRaw: Buffer): Buffer {
+  return Buffer.from(x25519.getSharedSecret(ephemeralPrivate, complianceViewingPubkeyRaw));
+}
+
+/// Opens an envelope from its shared secret: how a sender reads back its own intent.
+export function openComplianceEnvelope(sharedSecret: Buffer, envelope: ComplianceEnvelope): Buffer {
+  const key = deriveEnvelopeKey(sharedSecret, envelope.ephemeralPubkey);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, envelope.iv, { authTagLength: 16 });
+  decipher.setAuthTag(envelope.tag);
+  return Buffer.concat([decipher.update(envelope.ciphertext), decipher.final()]);
 }
 
 export function decryptComplianceEnvelope(

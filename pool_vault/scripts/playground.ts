@@ -31,12 +31,13 @@ import { NoteViewingKey, deriveNoteAddress, joinSplitOpRecordPda, poolAssetVault
 import { amountBeforeFee, poolWithdrawalFee } from "./pool_fees";
 import { buildJoinSplitRequest } from "./join_split_request";
 import { liquidityVaultPda } from "./vault_op";
-import { ALL_PLAYGROUND_VAULTS, ASSETS, PLAYGROUND_VAULTS } from "./playground_common";
+import { ALL_PLAYGROUND_VAULTS, ASSETS, PLAYGROUND_VAULTS, loadIdl } from "./playground_common";
 import { DecodedTx, PublicMove, amountKind, crowdOf, decodeTx, historyOf, summarize, tokenAmount } from "./privacy_audit";
 import { COMMON_SIZES, commonSizeUnits } from "./common_sizes";
 import { ASSET_DECIMALS } from "../federation/prices";
 import { deriveMetaAddress, deriveOwnStealthPayment, tryRecoverStealthScalar } from "./stealth";
 import { StealthWallet } from "./stealth_wallet";
+import { findStuckWithdrawals, selfSettleWithdrawal } from "./self_settle";
 
 /// SOL a stealth wallet keeps when it swaps its spare SOL back to ZEC.
 const STEALTH_SOL_RESERVE = 30_000_000n;
@@ -210,7 +211,8 @@ class Playground {
     spend: { asset: Asset; note: OwnedLeaf; tree: Awaited<ReturnType<OwnAssetNotes["sync"]>>["tree"] },
     intent: JoinSplitPayload,
     owed: bigint,
-    fee: bigint
+    fee: bigint,
+    payoutAmount?: bigint
   ) {
     const request = await buildJoinSplitRequest(
       { assetId: spend.asset.assetId, inputs: [{ note: spend.note.note, leafIndex: spend.note.leafIndex }], tree: spend.tree },
@@ -221,6 +223,7 @@ class Playground {
         relayer: this.relayer,
         fee,
         owed,
+        payoutAmount,
       }
     );
     // Constant-rate submission: the relayer answers when the asset's next window runs, not when we ask.
@@ -515,7 +518,8 @@ async function withdraw(pg: Playground, args: string[]) {
     spend,
     { action: OpAction.WithdrawToSolana, recipient: stealth.destination.toBase58() },
     net + fee,
-    fee
+    fee,
+    amount
   );
   pg.user.stealthWallets.push({
     destination: stealth.destination.toBase58(),
@@ -545,6 +549,41 @@ async function withdraw(pg: Playground, args: string[]) {
   await pg.showSolanaPublic(settlement);
   line("public: this wallet was paid by a settlement batch — not which note or deposit it came from");
   next([`./scripts/playground.sh lp open ${number} orca      (or meteora)`, "./scripts/playground.sh wallets"]);
+}
+
+/// The escape path: a withdrawal the federation hasn't paid within a day, paid by the program on your say-so.
+async function selfSettle(pg: Playground, args: string[]) {
+  const provider = new anchor.AnchorProvider(pg.connection, new anchor.Wallet(pg.identity), { commitment: "confirmed" });
+  const program = new anchor.Program<any>(loadIdl(), provider) as any;
+  const viewing = await pg.viewing;
+  const now = Math.floor(Date.now() / 1000);
+  heading("Your withdrawals still waiting for the federation (found from your key alone)");
+  let any = false;
+  for (const asset of Object.values(ASSETS)) {
+    const synced = await pg.notes.sync(asset.assetId);
+    const spentLeaves = synced.owned.filter((leaf) => synced.spent.has(leaf.nullifier));
+    const stuck = await findStuckWithdrawals({
+      program,
+      viewing,
+      compliancePublicKey: Buffer.from(pg.stack.complianceRawPubHex, "hex"),
+      assetId: asset.assetId,
+      spentLeaves,
+    });
+    for (const entry of stuck) {
+      any = true;
+      const wait = entry.settleableAt - now;
+      line(
+        `${units(asset, entry.opening.amount)} to ${entry.opening.recipient.toBase58()} — ` +
+          (wait > 0 ? `yours to settle in ${Math.ceil(wait / 3600)}h if the federation still hasn't` : "yours to settle now")
+      );
+      if (wait > 0 || !args.includes("--now")) continue;
+      const signature = await selfSettleWithdrawal(program, pg.identity, entry);
+      line(`settled it yourself: ${signature}`);
+      line(`⚠ ${pg.identity.publicKey.toBase58()} paid for that transaction, so it is now publicly tied to the stealth wallet.`);
+    }
+  }
+  if (!any) line("none — the federation has settled everything you withdrew");
+  else if (!args.includes("--now")) next(["./scripts/playground.sh self-settle --now   (settles every one that's ready)"]);
 }
 
 async function wallets(pg: Playground) {
@@ -1018,6 +1057,7 @@ You're a Zcash user moving money through the bridge. A typical walk-through:
   ./scripts/playground.sh notes                 your notes (e.g. ZEC-52) and deposits on their way
   ./scripts/playground.sh withdraw <note> [--amount X]   pay a note out to a fresh stealth wallet (a common size unless you say)
   ./scripts/playground.sh wallets               your stealth wallets and balances
+  ./scripts/playground.sh self-settle [--now]   withdrawals the federation hasn't paid in a day: settle them yourself
   ./scripts/playground.sh lp open <wallet#> orca|meteora
   ./scripts/playground.sh trade [rounds]        someone else trades through the pools
   ./scripts/playground.sh lp fees <wallet#>
@@ -1036,7 +1076,7 @@ You're a Zcash user moving money through the bridge. A typical walk-through:
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!command || command === "help") return help();
-  const pg = new Playground(command === "observe" || command === "privacy");
+  const pg = new Playground(command === "observe" || command === "privacy" || command === "self-settle");
   const commands: Record<string, (pg: Playground, args: string[]) => Promise<unknown>> = {
     price,
     deposit,
@@ -1044,6 +1084,7 @@ async function main() {
     notes,
     withdraw,
     wallets,
+    "self-settle": selfSettle,
     lp,
     trade,
     reshield,

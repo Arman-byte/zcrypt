@@ -127,6 +127,8 @@ describe("the app's worker, over hidden note values", () => {
     signer: RELAYER.toBase58(),
     fee: "0",
     intent: { action: 1 },
+    // What the withdrawal's wallet is paid: committed in the proof.
+    payoutAmount: "1",
     compliancePublicKey: Uint8Array.from(federation),
   };
 

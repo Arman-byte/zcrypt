@@ -60,7 +60,7 @@ import { FakeOneClick } from "../scripts/fake_one_click";
 import { zecInQuoteRequest, zecOutQuoteRequest } from "../scripts/one_click";
 import type { AssetDepositProof } from "../app/src/pool/asset_deposit";
 
-const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8"));
+const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
 const programId = new PublicKey(idl.address);
 const zecMint = new PublicKey("A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS");
 const ZEC_ASSET = { assetId: 40, mint: zecMint, depositFeeBps: 0, withdrawFeeBps: 0 };

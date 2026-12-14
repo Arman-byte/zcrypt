@@ -1,5 +1,6 @@
 // The testnet demo's faucet, for testers who arrive with no wallets at all.
 
+import { SANCTIONED_MESSAGE, isSanctionedSolana } from "../federation/sanctions";
 import * as http from "http";
 import { Connection, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import { FakeOneClick, FakeOneClickError } from "./fake_one_click";
@@ -123,6 +124,7 @@ export class DemoFaucet {
     } catch {
       throw new FakeOneClickError(400, "address is not a Solana address");
     }
+    if (isSanctionedSolana(to.toBase58())) throw new FakeOneClickError(451, SANCTIONED_MESSAGE);
     const limits = this.limits;
     this.take(`sol:${tester}`, limits.solRequestsPerTester, "test SOL requests");
     const { connection } = this.options;
@@ -146,6 +148,7 @@ export class DemoFaucet {
     } catch {
       throw new FakeOneClickError(400, "address is not a Solana address");
     }
+    if (isSanctionedSolana(to.toBase58())) throw new FakeOneClickError(451, SANCTIONED_MESSAGE);
     const limits = this.limits;
     this.take(`usdc:${tester}`, limits.usdcRequestsPerTester, "test USDC requests");
     try {

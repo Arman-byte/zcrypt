@@ -38,7 +38,7 @@ jobs:
       - name: Generate IDLs
         run: |
           mkdir -p target/idl target/types
-          for program in sol_zcash_bridge; do
+          for program in zcrypt; do
             anchor idl build -p "$program" -o "target/idl/$program.json" -t "target/types/$program.ts"
           done
 

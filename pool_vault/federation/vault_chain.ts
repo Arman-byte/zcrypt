@@ -18,7 +18,7 @@ import {
   buildWhirlpoolClient,
 } from "@orca-so/whirlpools-sdk";
 
-import { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import { Zcrypt } from "../target/types/zcrypt";
 import { decryptComplianceEnvelope } from "../scripts/stealth";
 import { loadOrcaMarket, quoteOrcaSwap } from "../scripts/markets/orca";
 import { SigningWallet } from "../scripts/markets/send";
@@ -39,7 +39,7 @@ const U128_MAX = new BN(1).shln(128).subn(1);
 export class VaultChain implements VaultActions {
   constructor(
     private readonly connection: Connection,
-    private readonly program: anchor.Program<SolZcashBridge>,
+    private readonly program: anchor.Program<Zcrypt>,
     private readonly operator: Keypair,
     private readonly intentKey: KeyObject
   ) {}

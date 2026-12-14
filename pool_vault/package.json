@@ -4,7 +4,7 @@
     "lint:fix": "prettier */*.js \"*/**/*{.js,.ts}\" -w",
     "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check",
     "typecheck": "tsc -p . --noEmit --noUnusedLocals && tsc -p app --noEmit --noUnusedLocals",
-    "test:logic": "ts-mocha -p ./tsconfig.json -t 1000000 --exit tests/asset_decoys.ts tests/client_tree.ts tests/confirmations.ts tests/federation_logic.ts tests/federation_public_status.ts tests/federation_rebalance.ts tests/federation_serve.ts tests/federation_service.ts tests/submitter.ts tests/op_payload.ts tests/fake_zallet.ts tests/leaf_indexer.ts tests/net_rounding.ts tests/net_steps.ts tests/note_derivation.ts tests/stealth_derivation.ts tests/privacy_audit.ts tests/proof_check.ts tests/request_pow.ts tests/relayer_server.ts tests/ohttp_gateway.ts tests/vault_boundary.ts tests/vault_netting.ts tests/vault_windows.ts tests/proving_load.ts",
+    "test:logic": "ts-mocha -p ./tsconfig.json -t 1000000 --exit tests/asset_decoys.ts tests/client_tree.ts tests/confirmations.ts tests/federation_logic.ts tests/federation_public_status.ts tests/federation_rebalance.ts tests/federation_serve.ts tests/federation_service.ts tests/submitter.ts tests/op_payload.ts tests/fake_zallet.ts tests/leaf_indexer.ts tests/net_rounding.ts tests/net_steps.ts tests/note_derivation.ts tests/stealth_derivation.ts tests/privacy_audit.ts tests/proof_check.ts tests/request_pow.ts tests/relayer_server.ts tests/ohttp_gateway.ts tests/vault_boundary.ts tests/vault_netting.ts tests/vault_windows.ts tests/proving_load.ts tests/sanctions.ts",
     "test:app": "ts-mocha --paths -p ./tsconfig.json -t 1000000 --exit 'tests/app_*.ts'"
   },
   "dependencies": {
@@ -20,6 +20,7 @@
     "@orca-so/common-sdk": "^0.7.1",
     "@orca-so/whirlpools-sdk": "^0.22.0",
     "@raydium-io/raydium-sdk-v2": "^0.2.69-alpha",
+    "@sqds/multisig": "^2.1.4",
     "@types/bn.js": "^5.1.0",
     "@types/chai": "^4.3.0",
     "@types/mocha": "^9.0.0",

@@ -13,7 +13,7 @@ import {
 /// A stealth wallet's address.
 const WALLET = Keypair.generate().publicKey.toBase58();
 /// An Orchard-only unified address, the longest thing an intent carries.
-const UA = `u1${"q".repeat(139)}`;
+const UA = `u1${"q".repeat(104)}`;
 const BN254_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 describe("the join-split intent", () => {
@@ -74,6 +74,17 @@ describe("the join-split intent", () => {
   });
 });
 
+describe("the join-split intent's payout amount", () => {
+  it("round-trips a withdrawal's committed amount", () => {
+    const payload = { action: OpAction.WithdrawToSolana, recipient: WALLET, payoutAmount: 123_456n };
+    assert.deepEqual(decodeJoinSplitPayload(encodeJoinSplitPayload(payload)), payload);
+  });
+
+  it("puts a payout amount only on a withdrawal", () => {
+    assert.throws(() => encodeJoinSplitPayload({ action: OpAction.Cover, payoutAmount: 1n }), /only a withdrawal/);
+  });
+});
+
 describe("the join-split intent's refund address", () => {
   const refundTo = { notePubkey: BigInt("0x" + "0a".repeat(31)), viewPubkey: Buffer.alloc(32, 9) };
 
@@ -93,22 +104,12 @@ describe("the join-split intent's refund address", () => {
     assert.equal(payload.zcashAddress, UA);
   });
 
-  it("still reads an old exit whose address runs into the refund key's place, without a refund", () => {
-    const old = Buffer.alloc(JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN);
-    const address = Buffer.from("u".repeat(JOIN_SPLIT_ADDRESS_MAX + 10));
-    old[0] = OpAction.ExitToZcash;
-    old.fill(5, 1, 33); // what a crafted or garbled slot might hold
-    old.writeUInt16LE(address.length, 33);
-    address.copy(old, 35);
-    const payload = decodeJoinSplitPayload(old);
-    assert.equal(payload.zcashAddress, address.toString());
-    assert.isUndefined(payload.refundTo, "those bytes are address, not a key");
-  });
-
-  it("leaves the Zcash address 173 bytes — room for an Orchard address, not past the refund key", () => {
-    assert.equal(JOIN_SPLIT_ADDRESS_MAX, 173);
+  it("leaves the Zcash address 141 bytes — room for an Orchard address, not past the refund key", () => {
+    assert.equal(JOIN_SPLIT_ADDRESS_MAX, 141);
+    const longest = "u".repeat(JOIN_SPLIT_ADDRESS_MAX);
+    assert.equal(decodeJoinSplitPayload(encodeJoinSplitPayload({ action: OpAction.ExitToZcash, zcashAddress: longest, refundTo })).zcashAddress, longest);
     assert.throws(
-      () => encodeJoinSplitPayload({ action: OpAction.ExitToZcash, zcashAddress: "u".repeat(174), refundTo }),
+      () => encodeJoinSplitPayload({ action: OpAction.ExitToZcash, zcashAddress: "u".repeat(142), refundTo }),
       /doesn't fit/
     );
   });

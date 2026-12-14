@@ -364,19 +364,22 @@ export async function joinSplitExtDataHash(
   signer: PublicKey,
   fee: bigint,
   payloadHash: Buffer,
-  noteCiphertexts: Buffer[]
+  noteCiphertexts: Buffer[],
+  /// A deposit's is zeros: it pays no one.
+  payoutCommitment: Buffer = Buffer.alloc(32)
 ): Promise<bigint> {
   const { createHash } = await import("crypto");
   const feeLe = Buffer.alloc(8);
   feeLe.writeBigUInt64LE(fee);
   const notesHash = createHash("sha256").update(Buffer.concat(noteCiphertexts)).digest();
   const digest = createHash("sha256")
-    .update(Buffer.from("join_split_v2"))
+    .update(Buffer.from("join_split_v3"))
     .update(Buffer.from([assetId]))
     .update(signer.toBuffer())
     .update(feeLe)
     .update(payloadHash)
     .update(notesHash)
+    .update(payoutCommitment)
     .digest();
   digest[0] = 0;
   return BigInt("0x" + digest.toString("hex"));

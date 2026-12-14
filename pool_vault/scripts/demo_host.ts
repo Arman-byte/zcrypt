@@ -3,6 +3,9 @@ import * as http from "http";
 import * as net from "net";
 import * as path from "path";
 import { DEMO_FAUCET_PORT, INDEXER_PORT, OHTTP_RELAY_PORT, RELAYER_PORT } from "./playground_common";
+import { SANCTIONED_MESSAGE, sanctionedInTransaction } from "../federation/sanctions";
+import { GEOBLOCK_MESSAGE, blockedCountry, geoblockFromEnv } from "../federation/geoblock";
+import bs58 from "bs58";
 
 const PORT = Number(process.env.DEMO_HOST_PORT ?? 18810);
 const DIST = path.resolve(process.env.DEMO_HOST_DIST ?? path.join(__dirname, "..", "app", "dist-demo"));
@@ -87,6 +90,22 @@ function readBody(req: http.IncomingMessage): Promise<Buffer | null> {
   });
 }
 
+const GEOBLOCK = geoblockFromEnv(process.env.GEOBLOCK_COUNTRIES);
+
+/// A transaction this host won't pass on: one signed or paid for by a sanctioned address.
+function sanctionedSend(call: unknown): boolean {
+  const { method, params } = (call ?? {}) as { method?: unknown; params?: unknown };
+  if (method !== "sendTransaction" || !Array.isArray(params) || typeof params[0] !== "string") return false;
+  const encoding = (params[1] as { encoding?: string } | undefined)?.encoding ?? "base58";
+  let bytes: Buffer;
+  try {
+    bytes = encoding === "base64" ? Buffer.from(params[0], "base64") : Buffer.from(bs58.decode(params[0]));
+  } catch {
+    return false;
+  }
+  return sanctionedInTransaction(bytes) !== null;
+}
+
 /// Why a Solana RPC body is refused, or null to send it on.
 function rpcProblem(body: Buffer): string | null {
   let parsed: unknown;
@@ -101,6 +120,7 @@ function rpcProblem(body: Buffer): string | null {
     const method = (call as { method?: unknown })?.method;
     if (typeof method !== "string") return "not JSON-RPC";
     if (REFUSED_RPC_METHODS.has(method)) return `${method} isn't offered here — use the demo's "Get test SOL" button`;
+    if (sanctionedSend(call)) return SANCTIONED_MESSAGE;
   }
   return null;
 }
@@ -155,6 +175,8 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathna
 
 const server = http.createServer(async (req, res) => {
   const client = clientOf(req);
+  // Cloudflare's country for the visitor; never logged or stored.
+  if (blockedCountry(req.headers, GEOBLOCK)) return refuse(res, 451, GEOBLOCK_MESSAGE);
   if (!allowed(client)) return refuse(res, 429, "too many requests — slow down a little");
   const url = new URL(req.url ?? "/", "http://localhost");
   try {
@@ -182,6 +204,10 @@ const server = http.createServer(async (req, res) => {
 
 server.on("upgrade", (req: http.IncomingMessage, socket: net.Socket, head: Buffer) => {
   const client = clientOf(req);
+  if (blockedCountry(req.headers, GEOBLOCK)) {
+    socket.end("HTTP/1.1 451 Unavailable For Legal Reasons\r\n\r\n");
+    return;
+  }
   const url = new URL(req.url ?? "/", "http://localhost");
   const open = openSockets.get(client) ?? 0;
   if ((url.pathname !== "/solana" && url.pathname !== "/solana/") || open >= WEBSOCKETS_PER_CLIENT || !allowed(client)) {

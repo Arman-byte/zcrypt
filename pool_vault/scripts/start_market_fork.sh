@@ -78,5 +78,5 @@ exec solana-test-validator \
   --clone-upgradeable-program "$METEORA_DLMM_PROGRAM" \
   --clone-upgradeable-program "$RAYDIUM_AMM_V4_PROGRAM" \
   "${CLONE_ARGS[@]}" \
-  --upgradeable-program 5rhtLUUHw9p8opYpvoy1nDXVUAf9QEynpSK6Jj73S6n4 target/deploy/sol_zcash_bridge.so \
+  --upgradeable-program 5rhtLUUHw9p8opYpvoy1nDXVUAf9QEynpSK6Jj73S6n4 target/deploy/zcrypt.so \
     "${ANCHOR_WALLET:-$HOME/.config/solana/id.json}"

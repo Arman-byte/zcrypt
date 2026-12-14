@@ -1,6 +1,7 @@
 // Pure planning logic for the federation, kept free of network calls so it can be tested directly.
 
-import { poolWithdrawalFee } from "../scripts/pool_fees";
+import { PublicKey } from "@solana/web3.js";
+import { NO_RECIPIENT, PayoutOpening, maxPayout, payoutCommitment } from "../scripts/payout";
 
 export const ASSETS = { ZEC: "ZEC", SOL: "SOL", USDC: "USDC" } as const;
 export type Asset = (typeof ASSETS)[keyof typeof ASSETS];
@@ -141,6 +142,10 @@ export interface UnsettledJoinSplitOp {
   /// Where to pay, for an exit to Zcash.
   zcashAddress?: string;
   refundTo?: { notePubkey: Buffer; viewPubkey: Buffer };
+  /// The record's payout commitment, and from the intent what opens it.
+  payoutCommitment?: Buffer;
+  payoutSalt?: Buffer;
+  payoutAmount?: bigint;
   /// Set when something about this operation already needs a person.
   problem?: string;
   /// Which token the asset holds, or null for a mint the federation can't price.
@@ -150,6 +155,8 @@ export interface UnsettledJoinSplitOp {
 export interface JoinSplitSettlementBatch {
   assetId: number;
   opIds: string[];
+  /// One per operation, in `opIds` order: what the program checks each record's commitment against.
+  openings: PayoutOpening[];
   payouts: SettlementPayout[];
   /// What the batch pays users: the payouts' total.
   totalZat: bigint;
@@ -165,26 +172,14 @@ export interface JoinSplitSettlementPlan {
   needsReview: { id: string; problem: string }[];
 }
 
-/// Groups join-split operations into one batch per asset.
-export function planJoinSplitSettlement(
-  ops: UnsettledJoinSplitOp[],
-  options: {
-    /// Omitted means the fee is paid; false leaves it in the vault, which only tests should do.
-    payRelayerFee?: boolean;
-  } = {}
-): JoinSplitSettlementPlan {
+/// The most operations one settlement transaction closes: each adds three accounts and its opening.
+export const MAX_SETTLEMENT_OPS = 6;
+
+/// Groups join-split operations into batches per asset, at most `MAX_SETTLEMENT_OPS` each.
+export function planJoinSplitSettlement(ops: UnsettledJoinSplitOp[]): JoinSplitSettlementPlan {
   const needsReview: { id: string; problem: string }[] = [];
-  const byAsset = new Map<
-    number,
-    {
-      opIds: string[];
-      payouts: SettlementPayout[];
-      totalZat: bigint;
-      operatorZat: bigint;
-      withdrawFeeValue: bigint;
-      coverValue: bigint;
-    }
-  >();
+  type Building = Omit<JoinSplitSettlementBatch, "assetId">;
+  const byAsset = new Map<number, Building[]>();
 
   // Oldest first, so a long-waiting operation is never repeatedly passed over.
   for (const op of [...ops].sort((a, b) => a.createdAt - b.createdAt)) {
@@ -194,20 +189,18 @@ export function planJoinSplitSettlement(
       continue;
     }
 
-    const asset = byAsset.get(op.assetId) ?? {
-      opIds: [],
-      payouts: [],
-      totalZat: 0n,
-      operatorZat: 0n,
-      withdrawFeeValue: 0n,
-      coverValue: 0n,
-    };
+    const batches = byAsset.get(op.assetId) ?? [];
+    let asset = batches[batches.length - 1];
+    if (!asset || asset.opIds.length >= MAX_SETTLEMENT_OPS) {
+      asset = { opIds: [], openings: [], payouts: [], totalZat: 0n, operatorZat: 0n, withdrawFeeValue: 0n, coverValue: 0n };
+      batches.push(asset);
+    }
     asset.opIds.push(op.id);
+    asset.openings.push(payoutOpening(op));
     if (op.action === "WithdrawToSolana") {
-      const net = options.payRelayerFee === false ? op.owed : op.owed - op.feeZat;
-      const withdrawFee = poolWithdrawalFee(net, op.withdrawFeeBps ?? 0);
-      const amountZat = net - withdrawFee;
-      asset.withdrawFeeValue += withdrawFee;
+      // What the operation committed to: neither the operator nor anyone else can change it now.
+      const amountZat = op.payoutAmount!;
+      asset.withdrawFeeValue += op.owed - op.feeZat - amountZat;
       if (amountZat > 0n) {
         asset.payouts.push({ id: op.id, recipient: op.recipient!, amountZat });
         asset.totalZat += amountZat;
@@ -217,13 +210,19 @@ export function planJoinSplitSettlement(
       asset.operatorZat += op.owed;
       if (op.action === "Cover") asset.coverValue += op.owed;
     }
-    byAsset.set(op.assetId, asset);
+    byAsset.set(op.assetId, batches);
   }
 
   const batches = [...byAsset.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([assetId, batch]) => ({ assetId, ...batch }));
+    .flatMap(([assetId, list]) => list.map((batch) => ({ assetId, ...batch })));
   return { batches, needsReview };
+}
+
+function payoutOpening(op: UnsettledJoinSplitOp): PayoutOpening {
+  return op.action === "WithdrawToSolana"
+    ? { recipient: new PublicKey(op.recipient!), amount: op.payoutAmount!, salt: op.payoutSalt! }
+    : { recipient: NO_RECIPIENT, amount: 0n, salt: op.payoutSalt! };
 }
 
 /// Why a join-split operation can't go into a batch, or null if it can.
@@ -231,10 +230,22 @@ function joinSplitSettlementProblem(op: UnsettledJoinSplitOp): string | null {
   if (op.problem) return op.problem;
   if (!op.action) return "payload could not be decrypted";
   if (op.feeZat > op.owed) return `relayer fee ${op.feeZat} exceeds what the operation takes out (${op.owed})`;
+  if (!op.payoutSalt || !op.payoutCommitment) return "intent carries no payout salt";
   if (op.action === "WithdrawToSolana") {
     if (!op.recipient) return "withdrawal names no recipient";
-    return null;
+    try {
+      new PublicKey(op.recipient);
+    } catch {
+      return "withdrawal's recipient is not a Solana address";
+    }
+    if (op.payoutAmount === undefined) return "withdrawal names no payout amount";
+    const most = maxPayout(op.owed, op.feeZat, op.withdrawFeeBps ?? 0);
+    if (op.payoutAmount > most) return `withdrawal pays ${op.payoutAmount}, more than the ${most} it may after fees`;
   }
+  if (!payoutCommitment(payoutOpening(op)).equals(op.payoutCommitment)) {
+    return "intent doesn't open the operation's payout commitment";
+  }
+  if (op.action === "WithdrawToSolana") return null;
   if (op.action === "Internal" && op.owed !== op.feeZat) {
     // The circuit lets an operation take value out without naming anyone; the intent says it is internal.
     return `internal operation takes ${op.owed} out of the pool but its fee is only ${op.feeZat}`;

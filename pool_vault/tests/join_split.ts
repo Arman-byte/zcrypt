@@ -5,13 +5,14 @@ import {
   TOKEN_PROGRAM_ID,
   createMint,
   getAccount,
+  getAssociatedTokenAddressSync,
   getOrCreateAssociatedTokenAccount,
   mintTo,
 } from "@solana/spl-token";
 import { randomBytes } from "crypto";
 import { assert } from "chai";
 
-import { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import { Zcrypt } from "../target/types/zcrypt";
 import {
   ShieldedPayload,
   UNCAPPED_TIER_LIMITS,
@@ -22,6 +23,7 @@ import {
 import { AssetLeafIndexer, parseJoinSplitOutputs } from "../federation/leaf_indexer";
 import { UnsettledJoinSplitOp, planJoinSplitSettlement } from "../federation/planner";
 import {
+  complianceSharedSecret,
   decryptComplianceEnvelope,
   encryptComplianceEnvelope,
   genX25519Keypair,
@@ -35,6 +37,7 @@ import { VaultOpToNet, decodeVaultOpIntent, encodeVaultOpIntent, netWindow } fro
 import { encodeAssetDepositMemo, parseAssetDepositMemo } from "../federation/memo";
 import { AnchorSolanaActions } from "../federation/solana";
 import { JOIN_SPLIT_PAYLOAD_PLAINTEXT_LEN } from "../federation/op_payload";
+import { NO_RECIPIENT, PayoutOpening, openingArg, payoutCommitment, payoutSalt } from "../scripts/payout";
 import { Relayer } from "../federation/relayer";
 import {
   RATE_SCALE,
@@ -77,6 +80,8 @@ import {
 const ASSET_ID = 31;
 const DEPOSIT = 1_000_000n;
 const RELAYER_FEE = 1_000n;
+/// SELF_SETTLE_DELAY_SECS under the `short-self-settle` feature, which run_join_split_tests.sh builds.
+const TEST_SELF_SETTLE_DELAY_SECS = 10;
 
 describe("hidden note values: the join-split pool", () => {
   const provider = anchor.AnchorProvider.local(process.env.ANCHOR_PROVIDER_URL, {
@@ -84,7 +89,7 @@ describe("hidden note values: the join-split pool", () => {
     preflightCommitment: "confirmed",
   });
   anchor.setProvider(provider);
-  const program = anchor.workspace.SolZcashBridge as Program<SolZcashBridge>;
+  const program = anchor.workspace.Zcrypt as Program<Zcrypt>;
 
   const federationConfig = PublicKey.findProgramAddressSync([Buffer.from("sol_federation")], program.programId)[0];
   const splPoolAsset = splPoolAssetPda(program.programId, ASSET_ID);
@@ -221,13 +226,17 @@ describe("hidden note values: the join-split pool", () => {
       intent?: ShieldedPayload;
       notes?: Buffer[];
       sentNotes?: Buffer[];
+      /// Who settlement must pay, and how much; omitted, the operation pays no wallet.
+      payout?: { recipient: PublicKey; amount: bigint };
     } = {}
   ) {
     const fee = options.fee ?? RELAYER_FEE;
     const intent = options.intent ?? payload();
     const notes = options.notes ?? [dummyNoteCiphertext(), dummyNoteCiphertext()];
     const sentNotes = options.sentNotes ?? notes;
-    const ext = await joinSplitExtDataHash(ASSET_ID, relayer.publicKey, fee, shieldedPayloadHash(intent), notes);
+    const opening: PayoutOpening = { recipient: NO_RECIPIENT, amount: 0n, ...options.payout, salt: randomBytes(16) };
+    const commitment = payoutCommitment(opening);
+    const ext = await joinSplitExtDataHash(ASSET_ID, relayer.publicKey, fee, shieldedPayloadHash(intent), notes, commitment);
     const proof = await generateJoinSplitProof(inputs, outputs, tree, ext, { owed });
     const commitments = options.commitments ?? proof.commitments;
 
@@ -246,7 +255,8 @@ describe("hidden note values: the join-split pool", () => {
         [...intent.ephemeralPubkey],
         [...intent.iv],
         [...intent.ciphertext],
-        [...intent.tag]
+        [...intent.tag],
+        [...commitment]
       )
       .accounts({
         relayer: relayer.publicKey,
@@ -274,7 +284,7 @@ describe("hidden note values: the join-split pool", () => {
         eventAuthorityPda(program.programId),
       ]
     );
-    return { proof, signature };
+    return { proof, signature, opening };
   }
 
   before(async () => {
@@ -392,8 +402,9 @@ describe("hidden note values: the join-split pool", () => {
     const change = await encryptNote(wallet.address, 739_000n, wallet.privateKey);
     const outputs: [BuiltNote, BuiltNote] = [toStranger.note, change.note];
     const owed = 11_000n;
-    const { proof, signature } = await spend([held[0], held[1]], outputs, owed, {
+    const { proof, signature, opening } = await spend([held[0], held[1]], outputs, owed, {
       notes: [toStranger.ciphertext, change.ciphertext],
+      payout: { recipient: withdrawalWallet.publicKey, amount: owed - RELAYER_FEE },
     });
     const indices = [await tree.insert(outputs[0].commitment), await tree.insert(outputs[1].commitment)];
 
@@ -423,11 +434,15 @@ describe("hidden note values: the join-split pool", () => {
     const vault = await getAccount(provider.connection, poolTokenVault);
     assert.equal(vault.amount.toString(), DEPOSIT.toString());
 
-    spent = { proof, outputs, indices };
+    assert.deepEqual(Buffer.from(record.payoutCommitment), payoutCommitment(opening), "who it pays is committed, not shown");
+
+    spent = { proof, outputs, indices, opening };
   });
 
   /// What the spend above produced, for the tests that try to abuse it.
-  let spent: { proof: any; outputs: [BuiltNote, BuiltNote]; indices: number[] };
+  let spent: { proof: any; outputs: [BuiltNote, BuiltNote]; indices: number[]; opening: PayoutOpening };
+  /// The stealth wallet that spend withdraws to.
+  const withdrawalWallet = Keypair.generate();
 
   it("refuses to spend either note a second time", async () => {
     const outputs: [BuiltNote, BuiltNote] = [
@@ -729,12 +744,14 @@ describe("hidden note values: the join-split pool", () => {
     ];
     const notes = [dummyNoteCiphertext(), dummyNoteCiphertext()];
     const intent = payload();
+    const commitment = payoutCommitment({ recipient: NO_RECIPIENT, amount: 0n, salt: randomBytes(16) });
     const ext = await joinSplitExtDataHash(
       ASSET_ID,
       relayer.publicKey,
       RELAYER_FEE,
       shieldedPayloadHash(intent),
-      notes
+      notes,
+      commitment
     );
     const proof = await generateJoinSplitProof(inputs, outputs, tree, ext, { owed: 3_000n });
 
@@ -753,6 +770,7 @@ describe("hidden note values: the join-split pool", () => {
       iv: [...intent.iv],
       ciphertext: [...intent.ciphertext],
       tag: [...intent.tag],
+      payoutCommitment: [...commitment],
     };
 
     const refuse = async (over: Record<string, unknown>) => {
@@ -765,6 +783,7 @@ describe("hidden note values: the join-split pool", () => {
     };
     assert.match(await refuse({ fee: "9000" }), /fee exceeds/);
     assert.match(await refuse({ owed: "40000" }), /InvalidJoinSplitProof/);
+    assert.match(await refuse({ payoutCommitment: [...randomBytes(32)] }), /InvalidJoinSplitProof/, "who it pays is bound to the proof");
     assert.match(await refuse({ notes: [[...notes[0]], [1, 2, 3]] }), /notes\[1\] must be 56 bytes/);
 
     // And the honest one goes through.
@@ -824,6 +843,7 @@ describe("hidden note values: the join-split pool", () => {
         owed: (RELAYER_FEE + 4_000n).toString(),
         signer: relayer.publicKey.toBase58(),
         fee: RELAYER_FEE.toString(),
+        payoutAmount: "4000",
         intent: { action: 1 /* WithdrawToSolana */ },
         compliancePublicKey: Uint8Array.from(config.complianceViewingPubkey),
         artifacts: JOIN_SPLIT_ARTIFACT_FILES,
@@ -853,6 +873,7 @@ describe("hidden note values: the join-split pool", () => {
       iv: proved.iv,
       ciphertext: proved.ciphertext,
       tag: proved.tag,
+      payoutCommitment: proved.payoutCommitment,
     });
     assert.isString(sent);
     await tree.insert(BigInt(`0x${Buffer.from(proved.commitments[0]).toString("hex")}`));
@@ -874,6 +895,19 @@ describe("hidden note values: the join-split pool", () => {
     const intent = decodeJoinSplitPayload(plaintext);
     assert.equal(intent.action, 1, "a withdrawal");
     assert.equal(intent.recipient, proved.destination, "paying the stealth wallet the worker derived");
+    assert.equal(intent.payoutAmount, 4_000n, "the amount it committed to");
+    assert.deepEqual(
+      Buffer.from(record.payoutCommitment),
+      payoutCommitment({
+        recipient: new PublicKey(proved.destination),
+        amount: 4_000n,
+        salt: payoutSalt(
+          complianceSharedSecret(federationKey.privateKey, Buffer.from(record.ephemeralPubkey)),
+          Buffer.from(record.ephemeralPubkey)
+        ),
+      }),
+      "and the intent opens the record's commitment, so the operator can settle it and nothing else"
+    );
   });
 
   it("★ a Zcash deposit: the federation makes the note, and only the depositor can find it", async () => {
@@ -1757,74 +1791,111 @@ describe("hidden note values: the join-split pool", () => {
 
   const writable = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
 
-  const settle = (
+  let federationAta: PublicKey;
+  const operatorAta = async () =>
+    (federationAta ??= (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, operator.publicKey)).address);
+
+  const settle = async (
     records: PublicKey[],
     payers: PublicKey[],
     recipients: PublicKey[],
-    payouts: bigint[],
-    signer = operator
-  ) =>
-    program.methods
-      .settleJoinSplitBatch(ASSET_ID, records.length, payouts.map((p) => new anchor.BN(p.toString())))
+    openings: PayoutOpening[],
+    options: { signer?: Keypair; operatorToken?: PublicKey } = {}
+  ) => {
+    const signer = options.signer ?? operator;
+    return program.methods
+      .settleJoinSplitBatch(ASSET_ID, records.length, openings.map(openingArg))
       .accountsPartial({
         operator: signer.publicKey,
         federationConfig,
         splPoolAsset,
         mint,
         poolTokenVault,
+        operatorToken: options.operatorToken ?? (await operatorAta()),
         tokenProgram: TOKEN_PROGRAM_ID,
       })
       .remainingAccounts([...records, ...payers, ...recipients].map(writable))
       .signers([signer])
       .rpc();
+  };
+
+  const selfSettle = async (record: PublicKey, recipientToken: PublicKey, opening: PayoutOpening, caller = payer) =>
+    program.methods
+      .selfSettleJoinSplit(ASSET_ID, openingArg(opening))
+      .accountsPartial({
+        caller: caller.publicKey,
+        federationConfig,
+        splPoolAsset,
+        mint,
+        poolTokenVault,
+        joinSplitOpRecord: record,
+        payer: relayer.publicKey,
+        recipientToken,
+        operatorToken: await operatorAta(),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .signers([caller])
+      .rpc();
 
   let recipientAta: PublicKey;
   let opRecord: PublicKey;
 
-  it("refuses a batch whose payouts don't sum to what it owes", async () => {
+  it("★ refuses an opening the operation didn't commit to: the operator can't change the amount", async () => {
     opRecord = joinSplitOpRecordPda(program.programId, spent.proof.nullifiers[0]);
-    recipientAta = (
-      await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, Keypair.generate().publicKey)
-    ).address;
+    recipientAta = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, withdrawalWallet.publicKey)).address;
 
     const error = await refusal(() =>
-      settle([opRecord], [relayer.publicKey], [recipientAta], [10_000n])
+      settle([opRecord], [relayer.publicKey], [recipientAta], [{ ...spent.opening, amount: spent.opening.amount + 1n }])
     );
-    assert.match(error, /SettlementAmountMismatch/, `unexpected error: ${error}`);
+    assert.match(error, /PayoutCommitmentMismatch/, `unexpected error: ${error}`);
+    const skipped = await refusal(() =>
+      settle([opRecord], [relayer.publicKey], [recipientAta], [{ ...spent.opening, recipient: NO_RECIPIENT, amount: 0n }])
+    );
+    assert.match(skipped, /PayoutCommitmentMismatch/, "nor keep the withdrawal for itself");
+  });
+
+  it("★ refuses to pay any wallet but the committed one: the operator can't redirect a withdrawal", async () => {
+    const elsewhere = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, Keypair.generate().publicKey)).address;
+    const error = await refusal(() => settle([opRecord], [relayer.publicKey], [elsewhere], [spent.opening]));
+    assert.match(error, /RecipientOwnerMismatch/, `unexpected error: ${error}`);
+    const toVault = await refusal(() => settle([opRecord], [relayer.publicKey], [poolTokenVault], [spent.opening]));
+    assert.match(toVault, /RecipientOwnerMismatch|SettlementBatchInvalid/, `unexpected error: ${toVault}`);
+  });
+
+  it("sends the operator's share only to the operator's own token account", async () => {
+    const error = await refusal(() =>
+      settle([opRecord], [relayer.publicKey], [recipientAta], [spent.opening], { operatorToken: recipientAta })
+    );
+    assert.match(error, /OperatorAccountInvalid/, `unexpected error: ${error}`);
   });
 
   it("refuses to return an operation's rent to anyone but the relayer that paid it", async () => {
-    const error = await refusal(() =>
-      settle([opRecord], [operator.publicKey], [recipientAta], [11_000n])
-    );
+    const error = await refusal(() => settle([opRecord], [operator.publicKey], [recipientAta], [spent.opening]));
     assert.match(error, /SettlementPayerMismatch/, `unexpected error: ${error}`);
-  });
-
-  it("refuses to mark value as paid by sending it to the vault itself", async () => {
-    const error = await refusal(() => settle([opRecord], [relayer.publicKey], [poolTokenVault], [11_000n]));
-    assert.match(error, /SettlementBatchInvalid/, `unexpected error: ${error}`);
   });
 
   it("refuses a settlement from anyone but the operator", async () => {
     const error = await refusal(() =>
-      settle([opRecord], [relayer.publicKey], [recipientAta], [11_000n], relayer)
+      settle([opRecord], [relayer.publicKey], [recipientAta], [spent.opening], { signer: relayer })
     );
     assert.match(error, /NotFederationRole|ConstraintAddress/, `unexpected error: ${error}`);
   });
 
-  it("pays exactly what the batch owes, and returns the relayer's rent", async () => {
+  it("pays exactly the committed amount, the rest to the operator, and returns the relayer's rent", async () => {
     const vaultBefore = (await getAccount(provider.connection, poolTokenVault)).amount;
+    const operatorBefore = (await getAccount(provider.connection, await operatorAta())).amount;
     const relayerBefore = await provider.connection.getBalance(relayer.publicKey);
     const rent = (await provider.connection.getAccountInfo(opRecord))!.lamports;
 
-    await settle([opRecord], [relayer.publicKey], [recipientAta], [11_000n]);
+    await settle([opRecord], [relayer.publicKey], [recipientAta], [spent.opening]);
 
     const vaultAfter = (await getAccount(provider.connection, poolTokenVault)).amount;
     assert.equal((vaultBefore - vaultAfter).toString(), "11000", "the vault paid exactly what was owed");
+    assert.equal((await getAccount(provider.connection, recipientAta)).amount.toString(), "10000", "the wallet got what it committed to");
     assert.equal(
-      (await getAccount(provider.connection, recipientAta)).amount.toString(),
-      "11000",
-      "and the recipient got it"
+      ((await getAccount(provider.connection, await operatorAta())).amount - operatorBefore).toString(),
+      "1000",
+      "and the relayer's fee went to the operator"
     );
 
     // The record is gone, which is what stops a second settlement — there is no `settled` flag to check.
@@ -1834,17 +1905,13 @@ describe("hidden note values: the join-split pool", () => {
   });
 
   it("can't settle the same operation twice", async () => {
-    const error = await refusal(() => settle([opRecord], [relayer.publicKey], [recipientAta], [11_000n]));
+    const error = await refusal(() => settle([opRecord], [relayer.publicKey], [recipientAta], [spent.opening]));
     assert.notEqual(error, "not refused");
   });
 
   it("★ the planner's batch is one the program accepts, to the zat", async () => {
-    const recipient = (
-      await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, Keypair.generate().publicKey)
-    ).address;
-    const federationAta = (
-      await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, operator.publicKey)
-    ).address;
+    const owner = Keypair.generate().publicKey;
+    const recipient = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, owner)).address;
 
     // Spend the change note: 739_000 in, 734_000 kept, 5_000 out of which 1_000 is the relayer's.
     const outputs: [BuiltNote, BuiltNote] = [
@@ -1852,7 +1919,7 @@ describe("hidden note values: the join-split pool", () => {
       await buildNote({ amount: 334_000n, privateKey: randomKey(), blinding: randomKey() }),
     ];
     const inputs = await changeAndEmpty();
-    const { proof } = await spend(inputs, outputs, 5_000n, { fee: 1_000n });
+    const { proof, opening } = await spend(inputs, outputs, 5_000n, { fee: 1_000n, payout: { recipient: owner, amount: 4_000n } });
     const opRecordKey = joinSplitOpRecordPda(program.programId, proof.nullifiers[0]);
 
     const onChain = await program.account.joinSplitOpRecord.fetch(opRecordKey);
@@ -1863,7 +1930,10 @@ describe("hidden note values: the join-split pool", () => {
       feeZat: BigInt(onChain.fee.toString()),
       createdAt: Number(onChain.createdAt),
       action: "WithdrawToSolana",
-      recipient: recipient.toBase58(),
+      recipient: owner.toBase58(),
+      payoutCommitment: Buffer.from(onChain.payoutCommitment),
+      payoutSalt: opening.salt,
+      payoutAmount: opening.amount,
     };
 
     const plan = planJoinSplitSettlement([unsettled]);
@@ -1873,15 +1943,9 @@ describe("hidden note values: the join-split pool", () => {
 
     const before = {
       recipient: (await getAccount(provider.connection, recipient)).amount,
-      federation: (await getAccount(provider.connection, federationAta)).amount,
+      federation: (await getAccount(provider.connection, await operatorAta())).amount,
     };
-    // The operator lump is one account, never one payout per operation.
-    await settle(
-      batch.opIds.map((id) => new PublicKey(id)),
-      [relayer.publicKey],
-      [...batch.payouts.map((p) => new PublicKey(p.recipient)), federationAta],
-      [...batch.payouts.map((p) => p.amountZat), batch.operatorZat]
-    );
+    await settle(batch.opIds.map((id) => new PublicKey(id)), [relayer.publicKey], [recipient], batch.openings);
 
     assert.equal(
       ((await getAccount(provider.connection, recipient)).amount - before.recipient).toString(),
@@ -1889,7 +1953,7 @@ describe("hidden note values: the join-split pool", () => {
       "the recipient got what it was owed, less the relayer's fee"
     );
     assert.equal(
-      ((await getAccount(provider.connection, federationAta)).amount - before.federation).toString(),
+      ((await getAccount(provider.connection, await operatorAta())).amount - before.federation).toString(),
       "1000",
       "and the fee went to the federation's own account, as one lump"
     );
@@ -1924,6 +1988,146 @@ describe("hidden note values: the join-split pool", () => {
       BigInt(asset.limits.outstanding.toString()) + unsettled,
       "the vault holds exactly what it owes to notes plus what it owes to unsettled operations"
     );
+  });
+
+  /// A note of `value` deposited just now, and an empty slot beside it.
+  async function freshInputs(value: bigint): Promise<[any, any]> {
+    tree = (await syncAssetTree(new AssetLeafIndexer(provider.connection, program.programId, { refreshIntervalMs: 0 }), ASSET_ID)).tree;
+    const note = await buildNote({ amount: value, privateKey: randomKey(), blinding: randomKey() });
+    const zero = await buildNote({ amount: 0n, privateKey: randomKey(), blinding: randomKey() });
+    const { indices } = await deposit(value, [note, zero], [dummyNoteCiphertext(), dummyNoteCiphertext()]);
+    return [{ note, leafIndex: indices[0] }, { note: await freshEmpty(), leafIndex: 0 }];
+  }
+
+  it("★ a withdrawal the operator never settles, its owner settles: to the committed wallet, exactly", async () => {
+    const owner = Keypair.generate();
+    const ownerAta = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, owner.publicKey)).address;
+    const inputs = await freshInputs(10_000n);
+    const outputs: [BuiltNote, BuiltNote] = [
+      await buildNote({ amount: 5_000n, privateKey: randomKey(), blinding: randomKey() }),
+      await buildNote({ amount: 0n, privateKey: randomKey(), blinding: randomKey() }),
+    ];
+    const { proof, opening } = await spend(inputs, outputs, 5_000n, { fee: 1_000n, payout: { recipient: owner.publicKey, amount: 4_000n } });
+    const record = joinSplitOpRecordPda(program.programId, proof.nullifiers[0]);
+
+    assert.match(await refusal(() => selfSettle(record, ownerAta, opening)), /SelfSettleTooEarly/);
+    await new Promise((resolve) => setTimeout(resolve, (TEST_SELF_SETTLE_DELAY_SECS + 2) * 1000));
+
+    const stranger = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, payer.publicKey)).address;
+    assert.match(
+      await refusal(() => selfSettle(record, stranger, { ...opening, recipient: payer.publicKey })),
+      /PayoutCommitmentMismatch/,
+      "a stranger can't name itself"
+    );
+    assert.match(
+      await refusal(() => selfSettle(record, ownerAta, { ...opening, salt: randomBytes(16) })),
+      /PayoutCommitmentMismatch/,
+      "nor settle it without the owner's salt"
+    );
+    assert.match(
+      await refusal(() => selfSettle(record, stranger, opening)),
+      /RecipientOwnerMismatch/,
+      "nor send the committed amount to its own account"
+    );
+
+    const operatorBefore = (await getAccount(provider.connection, await operatorAta())).amount;
+    const relayerBefore = await provider.connection.getBalance(relayer.publicKey);
+    const rent = (await provider.connection.getAccountInfo(record))!.lamports;
+    await fund(owner.publicKey, 1);
+    await selfSettle(record, ownerAta, opening, owner);
+
+    assert.equal((await getAccount(provider.connection, ownerAta)).amount.toString(), "4000");
+    assert.equal(((await getAccount(provider.connection, await operatorAta())).amount - operatorBefore).toString(), "1000");
+    assert.equal((await provider.connection.getBalance(relayer.publicKey)) - relayerBefore, rent, "the relayer still gets its rent");
+    assert.isNull(await provider.connection.getAccountInfo(record));
+  });
+
+  it("★ refuses a withdrawal that commits to more than it owes after fees, whoever settles it", async () => {
+    const owner = Keypair.generate();
+    const ownerAta = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, owner.publicKey)).address;
+    const inputs = await freshInputs(10_000n);
+    const outputs: [BuiltNote, BuiltNote] = [
+      await buildNote({ amount: 5_000n, privateKey: randomKey(), blinding: randomKey() }),
+      await buildNote({ amount: 0n, privateKey: randomKey(), blinding: randomKey() }),
+    ];
+    // 5_000 out with a 1_000 relayer fee leaves 4_000 to pay; this commits to all 5_000.
+    const { proof, opening } = await spend(inputs, outputs, 5_000n, { fee: 1_000n, payout: { recipient: owner.publicKey, amount: 5_000n } });
+    const record = joinSplitOpRecordPda(program.programId, proof.nullifiers[0]);
+    assert.match(await refusal(() => settle([record], [relayer.publicKey], [ownerAta], [opening])), /PayoutExceedsOwed/);
+    await new Promise((resolve) => setTimeout(resolve, (TEST_SELF_SETTLE_DELAY_SECS + 2) * 1000));
+    assert.match(await refusal(() => selfSettle(record, ownerAta, opening)), /PayoutExceedsOwed/);
+  });
+
+  it("★ the real clients end to end: the federation settles one withdrawal; its owner finds and settles another from its key alone", async () => {
+    const { buildJoinSplitRequest } = await import("../scripts/join_split_request");
+    const { findStuckWithdrawals, selfSettleWithdrawal } = await import("../scripts/self_settle");
+    const { OpAction } = await import("../federation/op_payload");
+    const relayerApi = Relayer.create({ connection: provider.connection, wallet: relayer, minFee: () => RELAYER_FEE });
+    const actions = AnchorSolanaActions.create({
+      connection: provider.connection,
+      wallet: operator,
+      complianceKeyRaw: rawX25519Private(federationKey.privateKey),
+      zecMint: mint,
+      usdcMint: mint,
+      swapSlippageBps: 50,
+    });
+    const compliancePublicKey = rawX25519Pubkey(federationKey.publicKey);
+
+    const withdraw = async (owner: PublicKey) => {
+      tree = (await syncAssetTree(new AssetLeafIndexer(provider.connection, program.programId, { refreshIntervalMs: 0 }), ASSET_ID)).tree;
+      const funded = await encryptNote(wallet.address, 5_000n, wallet.privateKey);
+      const { indices } = await deposit(5_000n, [funded.note, (await encryptNote(wallet.address, 0n, wallet.privateKey)).note], [
+        funded.ciphertext,
+        dummyNoteCiphertext(),
+      ]);
+      const body = await buildJoinSplitRequest(
+        { assetId: ASSET_ID, inputs: [{ note: funded.note, leafIndex: indices[0] }], tree },
+        {
+          viewing: wallet,
+          intent: { action: OpAction.WithdrawToSolana, recipient: owner.toBase58() },
+          compliancePublicKey,
+          relayer: relayer.publicKey,
+          fee: RELAYER_FEE,
+          owed: 5_000n,
+          payoutAmount: 4_000n,
+        }
+      );
+      await relayerApi.joinSplit(body);
+      return { leafIndex: indices[0], nullifier: Buffer.from(body.nullifiers[0]).toString("hex") };
+    };
+
+    // The federation's own read of the chain, its plan, and its settlement transaction.
+    const paidOwner = Keypair.generate().publicKey;
+    const paid = await withdraw(paidOwner);
+    const paidRecord = joinSplitOpRecordPda(program.programId, [...Buffer.from(paid.nullifier, "hex")]).toBase58();
+    const ops = (await actions.unsettledJoinSplitOps()).filter((op) => op.id === paidRecord);
+    const plan = planJoinSplitSettlement(ops);
+    assert.lengthOf(plan.needsReview, 0, "the federation opens the commitment from its key");
+    await actions.settleJoinSplitBatch(plan.batches[0]);
+    const paidAta = getAssociatedTokenAddressSync(mint, paidOwner);
+    assert.equal((await getAccount(provider.connection, paidAta)).amount.toString(), "4000");
+
+    // The owner's own recovery: nothing kept but the key.
+    const owner = Keypair.generate().publicKey;
+    const stuckLeaf = await withdraw(owner);
+    const find = () =>
+      findStuckWithdrawals({ program, viewing: wallet, compliancePublicKey, assetId: ASSET_ID, spentLeaves: [paid, stuckLeaf] });
+    const [stuck, ...more] = await find();
+    assert.lengthOf(more, 0, "the settled one is gone");
+    assert.isTrue(stuck.opening.recipient.equals(owner));
+    assert.equal(stuck.opening.amount, 4_000n);
+    assert.isEmpty(
+      await findStuckWithdrawals({ program, viewing: stranger, compliancePublicKey, assetId: ASSET_ID, spentLeaves: [stuckLeaf] }),
+      "a stranger's key opens nothing"
+    );
+
+    const caller = Keypair.generate();
+    await fund(caller.publicKey, 1);
+    assert.match(await refusal(() => selfSettleWithdrawal(program, caller, stuck)), /SelfSettleTooEarly/);
+    await new Promise((resolve) => setTimeout(resolve, (TEST_SELF_SETTLE_DELAY_SECS + 2) * 1000));
+    await selfSettleWithdrawal(program, caller, stuck);
+    assert.equal((await getAccount(provider.connection, getAssociatedTokenAddressSync(mint, owner))).amount.toString(), "4000");
+    assert.isEmpty(await find());
   });
 
   it("★ an asset window is filled with the relayer's cover: exits in everything the chain shows", async () => {
@@ -2004,26 +2208,27 @@ describe("hidden note values: the join-split pool", () => {
     assert.lengthOf(new Set(sizes), 1, "every record is the same size");
 
     // ★ Only the federation's key says which was real.
-    const actions = records.map(
-      (r) =>
-        decodeJoinSplitPayload(
-          decryptComplianceEnvelope(federationKey.privateKey, {
-            ephemeralPubkey: Buffer.from(r.account.ephemeralPubkey),
-            iv: Buffer.from(r.account.iv),
-            ciphertext: Buffer.from(r.account.ciphertext),
-            tag: Buffer.from(r.account.tag),
-          })
-        ).action
+    const intents = records.map((r) =>
+      decodeJoinSplitPayload(
+        decryptComplianceEnvelope(federationKey.privateKey, {
+          ephemeralPubkey: Buffer.from(r.account.ephemeralPubkey),
+          iv: Buffer.from(r.account.iv),
+          ciphertext: Buffer.from(r.account.ciphertext),
+          tag: Buffer.from(r.account.tag),
+        })
+      )
     );
-    assert.sameMembers(actions, [OpAction.ExitToZcash, OpAction.Cover, OpAction.Cover]);
+    assert.sameMembers(intents.map((intent) => intent.action), [OpAction.ExitToZcash, OpAction.Cover, OpAction.Cover]);
 
-    const operatorAta = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, operator.publicKey)).address;
-    const lump = records.reduce((sum, r) => sum + BigInt(r.account.owed.toString()), 0n);
+    // None pays a wallet: the whole lump is the operator's, each opened with the salt only the federation can derive.
+    const own = await operatorAta();
+    const salt = (r: (typeof records)[number]) =>
+      payoutSalt(complianceSharedSecret(federationKey.privateKey, Buffer.from(r.account.ephemeralPubkey)), Buffer.from(r.account.ephemeralPubkey));
     await settle(
       records.map((r) => r.publicKey),
       records.map(() => relayer.publicKey),
-      [operatorAta],
-      [lump]
+      records.map(() => own),
+      records.map((r) => ({ recipient: NO_RECIPIENT, amount: 0n, salt: salt(r) }))
     );
     assert.lengthOf((await program.account.joinSplitOpRecord.all()).filter((r) => !before.has(r.publicKey.toBase58())), 0);
   });
@@ -2274,18 +2479,18 @@ describe("hidden note values: the join-split pool", () => {
     );
 
     const kept: [BuiltNote, BuiltNote] = await depositOutputs(99_000n);
-    const { proof } = await spend(
+    const owner = Keypair.generate().publicKey;
+    // 101_000 out: 1_000 to the relayer, 1% of the 100_000 left as the withdrawal fee, 99_000 to the wallet.
+    const { proof, opening } = await spend(
       [{ note, leafIndex: indices[0] }, { note: await freshEmpty(), leafIndex: 0 }],
       kept,
       101_000n,
-      { fee: 1_000n }
+      { fee: 1_000n, payout: { recipient: owner, amount: 99_000n } }
     );
     const opRecordKey = joinSplitOpRecordPda(program.programId, proof.nullifiers[0]);
     const onChain = await program.account.joinSplitOpRecord.fetch(opRecordKey);
-    const recipient = (
-      await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, Keypair.generate().publicKey)
-    ).address;
-    const federationAta = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, operator.publicKey)).address;
+    const recipient = (await getOrCreateAssociatedTokenAccount(provider.connection, payer, mint, owner)).address;
+    const federationAta = await operatorAta();
 
     const plan = planJoinSplitSettlement([
       {
@@ -2296,18 +2501,16 @@ describe("hidden note values: the join-split pool", () => {
         withdrawFeeBps: 100,
         createdAt: Number(onChain.createdAt),
         action: "WithdrawToSolana",
-        recipient: recipient.toBase58(),
+        recipient: owner.toBase58(),
+        payoutCommitment: Buffer.from(onChain.payoutCommitment),
+        payoutSalt: opening.salt,
+        payoutAmount: opening.amount,
       },
     ]);
     const batch = plan.batches[0];
     assert.equal(batch.withdrawFeeValue, 1_000n);
     const before = (await getAccount(provider.connection, federationAta)).amount;
-    await settle(
-      [opRecordKey],
-      [relayer.publicKey],
-      [...batch.payouts.map((p) => new PublicKey(p.recipient)), federationAta],
-      [...batch.payouts.map((p) => p.amountZat), batch.operatorZat]
-    );
+    await settle([opRecordKey], [relayer.publicKey], [recipient], batch.openings);
     assert.equal((await getAccount(provider.connection, recipient)).amount.toString(), "99000");
     assert.equal(
       ((await getAccount(provider.connection, federationAta)).amount - before).toString(),

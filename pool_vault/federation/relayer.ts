@@ -11,7 +11,7 @@ import {
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
-import type { SolZcashBridge } from "../target/types/sol_zcash_bridge";
+import type { Zcrypt } from "../target/types/zcrypt";
 import { NOTE_CIPHERTEXT_LEN } from "../scripts/join_split";
 import {
   joinSplitExtDataHash,
@@ -125,7 +125,7 @@ export class Relayer {
   private vaultDecoys: VaultDecoySource | null = null;
 
   private constructor(
-    private readonly program: anchor.Program<SolZcashBridge>,
+    private readonly program: anchor.Program<Zcrypt>,
     private readonly wallet: Keypair,
     private readonly minFee: (assetId: number) => bigint,
     private readonly joinSplitVerifier: JoinSplitProofVerifier,
@@ -175,9 +175,9 @@ export class Relayer {
     };
   }): Relayer {
     const provider = new anchor.AnchorProvider(options.connection, new anchor.Wallet(options.wallet), { commitment: "confirmed" });
-    const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "sol_zcash_bridge.json"), "utf8"));
+    const idl = JSON.parse(readFileSync(path.join(__dirname, "..", "target", "idl", "zcrypt.json"), "utf8"));
     const relayer = new Relayer(
-      new anchor.Program<SolZcashBridge>(idl, provider),
+      new anchor.Program<Zcrypt>(idl, provider),
       options.wallet,
       options.minFee ?? (() => 0n),
       options.joinSplitVerifier ?? new JoinSplitProofVerifier(),
@@ -327,12 +327,14 @@ export class Relayer {
       ciphertext: Buffer.from(ciphertext),
       tag: Buffer.from(tag),
     };
+    const payoutCommitment = bytes(body.payoutCommitment, 32, "payoutCommitment");
     const ext = await joinSplitExtDataHash(
       asset,
       this.wallet.publicKey,
       fee,
       shieldedPayloadHash(payload),
-      notes.map((note) => Buffer.from(note))
+      notes.map((note) => Buffer.from(note)),
+      Buffer.from(payoutCommitment)
     );
     if (!(await this.joinSplitVerifier.verify(encoded, publicAmountField(0n, owed), ext))) {
       throw new RelayerError(400, "transaction rejected: InvalidJoinSplitProof");
@@ -355,7 +357,8 @@ export class Relayer {
         ephemeralPubkey,
         iv,
         ciphertext,
-        tag
+        tag,
+        payoutCommitment
       )
       .accounts({
         relayer: this.wallet.publicKey,
